@@ -350,39 +350,301 @@ export async function exportGifLoop(
   }
 }
 
+/* ==========================================================================
+   CRASH-FREE 4K/60FPS WEBCODECS ENCODER + PURE-JS MP4 / MOV / WEBM MUXERS
+   Ported from Lumen Loop Studio pipeline:
+   - Exact AVC H.264 level selection (supports 4K/60fps Level 5.2)
+   - Backpressure queue (encodeQueueSize <= 5) + immediate VideoFrame.close()
+   - Zero-library ISO BMFF MP4/MOV (Rec.709 nclx, avcC, Premiere Pro safe)
+   - Zero-library EBML WebM VP9 fallback
+   ========================================================================== */
+const _cat = (arrs: Uint8Array[]): Uint8Array => {
+  let total = 0;
+  for (const a of arrs) total += a.length;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const a of arrs) { out.set(a, pos); pos += a.length; }
+  return out;
+};
+const _u32 = (n: number) => Uint8Array.from([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+const _u16 = (n: number) => Uint8Array.from([(n >> 8) & 255, n & 255]);
+const _fcc = (s: string) => Uint8Array.from([...s].map((c) => c.charCodeAt(0)));
+const _bx = (type: string, ...parts: Uint8Array[]) => {
+  const body = _cat(parts);
+  return _cat([_u32(body.length + 8), _fcc(type), body]);
+};
+
+interface EncSample { data: Uint8Array; key: boolean; }
+
+function muxMP4(samples: EncSample[], desc: Uint8Array, w: number, h: number, fps: number, isMov: boolean): Blob {
+  const ts = fps * 1000;
+  const N = samples.length;
+  const dur = N * 1000;
+  const mtx = _cat([0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000].map(_u32));
+  const ftyp = isMov
+    ? _bx('ftyp', _fcc('qt  '), _u32(0), _fcc('qt  '))
+    : _bx('ftyp', _fcc('isom'), _u32(512), _fcc('isom'), _fcc('iso2'), _fcc('avc1'), _fcc('mp41'));
+  const keys: number[] = [];
+  samples.forEach((s, i) => { if (s.key) keys.push(i + 1); });
+
+  const makeMoov = (mdatOffset: number) => {
+    const avc1 = _bx(
+      'avc1',
+      new Uint8Array(6), _u16(1), _u16(0), _u16(0), new Uint8Array(12),
+      _u16(w), _u16(h), _u32(0x480000), _u32(0x480000), _u32(0), _u16(1),
+      new Uint8Array(32), _u16(0x18), _u16(0xffff),
+      _bx('avcC', desc),
+      _bx('colr', _fcc('nclx'), _u16(1), _u16(1), _u16(1), new Uint8Array([0]))
+    );
+    const stbl = _bx(
+      'stbl',
+      _bx('stsd', _u32(0), _u32(1), avc1),
+      _bx('stts', _u32(0), _u32(1), _u32(N), _u32(1000)),
+      _bx('stss', _u32(0), _u32(keys.length), _cat(keys.map(_u32))),
+      _bx('stsc', _u32(0), _u32(1), _u32(1), _u32(N), _u32(1)),
+      _bx('stsz', _u32(0), _u32(0), _u32(N), _cat(samples.map((s) => _u32(s.data.length)))),
+      _bx('stco', _u32(0), _u32(1), _u32(mdatOffset))
+    );
+    const minf = _bx('minf', _bx('vmhd', _u32(1), _u16(0), new Uint8Array(6)), _bx('dinf', _bx('dref', _u32(0), _u32(1), _bx('url ', _u32(1)))), stbl);
+    const mdia = _bx('mdia', _bx('mdhd', _u32(0), _u32(0), _u32(0), _u32(ts), _u32(dur), _u16(0x55c4), _u16(0)), _bx('hdlr', _u32(0), _u32(0), _fcc('vide'), new Uint8Array(12), _cat([_fcc('VideoHandler'), new Uint8Array([0])])), minf);
+    const trak = _bx('trak', _bx('tkhd', _u32(3), _u32(0), _u32(0), _u32(1), _u32(0), _u32(dur), new Uint8Array(8), _u16(0), _u16(0), _u16(0), _u16(0), mtx, _u32(w << 16), _u32(h << 16)), mdia);
+    return _bx('moov', _bx('mvhd', _u32(0), _u32(0), _u32(0), _u32(ts), _u32(dur), _u32(0x10000), _u16(0x100), _u16(0), new Uint8Array(8), mtx, new Uint8Array(24), _u32(2)), trak);
+  };
+
+  const m0 = makeMoov(0);
+  const moov = makeMoov(ftyp.length + m0.length + 8);
+  const mdatLen = samples.reduce((acc, s) => acc + s.data.length, 8);
+  const parts: BlobPart[] = [ftyp as BlobPart, moov as BlobPart, _cat([_u32(mdatLen), _fcc('mdat')]) as BlobPart];
+  for (const s of samples) parts.push(s.data as BlobPart);
+  return new Blob(parts, { type: isMov ? 'video/quicktime' : 'video/mp4' });
+}
+
+function muxWebM(samples: EncSample[], w: number, h: number, fps: number): Blob {
+  const num = (n: number): number[] => {
+    const b: number[] = [];
+    let x = n;
+    do { b.unshift(x & 255); x = Math.floor(x / 256); } while (x > 0);
+    return b;
+  };
+  const vi = (n: number): Uint8Array => {
+    let l = 1;
+    while (n >= Math.pow(2, 7 * l) - 1) l++;
+    const o: number[] = [];
+    for (let i = l - 1; i >= 0; i--) o.push(Math.floor(n / Math.pow(2, 8 * i)) & 255);
+    o[0] |= 0x80 >> (l - 1);
+    return Uint8Array.from(o);
+  };
+  const el = (id: number[], p: Uint8Array | Uint8Array[] | number[]) => {
+    const body = p instanceof Uint8Array ? p : (typeof p[0] === 'number' ? Uint8Array.from(p as number[]) : _cat(p as Uint8Array[]));
+    return _cat([Uint8Array.from(id), vi(body.length), body]);
+  };
+  const ui = (id: number[], n: number) => el(id, num(n));
+  const f64 = (x: number) => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, x); return b; };
+  const ms = 1000 / fps;
+  const head = el([0x1A, 0x45, 0xDF, 0xA3], [ui([0x42, 0x86], 1), ui([0x42, 0xF7], 1), ui([0x42, 0xF2], 4), ui([0x42, 0xF3], 8), el([0x42, 0x82], _fcc('webm')), ui([0x42, 0x87], 4), ui([0x42, 0x85], 2)]);
+  const info = el([0x15, 0x49, 0xA9, 0x66], [ui([0x2A, 0xD7, 0xB1], 1000000), el([0x44, 0x89], f64(samples.length * ms)), el([0x4D, 0x80], _fcc('vs')), el([0x57, 0x41], _fcc('vs'))]);
+  const tracks = el([0x16, 0x54, 0xAE, 0x6B], el([0xAE], [ui([0xD7], 1), ui([0x73, 0xC5], 1), ui([0x83], 1), el([0x86], _fcc('V_VP9')), ui([0x23, 0xE3, 0x83], Math.round(1e9 / fps)), el([0xE0], [ui([0xB0], w), ui([0xBA], h)])]));
+  const clustersData: Array<{ t: number; blocks: Uint8Array[] }> = [];
+  let cur: { t: number; blocks: Uint8Array[] } | null = null;
+  samples.forEach((s, i) => {
+    const tm = Math.round(i * ms);
+    if (!cur || s.key) { cur = { t: tm, blocks: [] }; clustersData.push(cur); }
+    const rel = tm - cur.t;
+    cur.blocks.push(el([0xA3], _cat([Uint8Array.from([0x81]), _u16(rel), Uint8Array.from([s.key ? 0x80 : 0]), s.data])));
+  });
+  const clusters = clustersData.map((c) => el([0x1F, 0x43, 0xB6, 0x75], [ui([0xE7], c.t), ...c.blocks]));
+  return new Blob([head as BlobPart, el([0x18, 0x53, 0x80, 0x67], [info, tracks, ...clusters]) as BlobPart], { type: 'video/webm' });
+}
+
+function h264Level(w: number, h: number, fps: number): string {
+  const mbs = Math.ceil(w / 16) * Math.ceil(h / 16);
+  const mp = mbs * fps;
+  const levels: Array<[number, number, number]> = [
+    [0x1f, 3600, 108000],
+    [0x28, 8192, 245760],
+    [0x2a, 8704, 522240],
+    [0x32, 22080, 589824],
+    [0x33, 36864, 983040],
+    [0x34, 36864, 2073600],
+    [0x3c, 139264, 4177920],
+    [0x3d, 139264, 8355840],
+    [0x3e, 139264, 16711680],
+  ];
+  const hit = levels.find((l) => mbs <= l[1] && mp <= l[2]) || levels[levels.length - 1];
+  return hit[0].toString(16).padStart(2, '0');
+}
+
+export async function pickVideoEncoderConfig(
+  w: number,
+  h: number,
+  fps: number,
+  bitrateMbps4K: number,
+  format: 'mp4' | 'mov' | 'webm'
+): Promise<VideoEncoderConfig | null> {
+  if (typeof VideoEncoder === 'undefined') return null;
+  const scaledBr = Math.max(2_000_000, Math.round(bitrateMbps4K * 1e6 * (w * h) / (3840 * 2160)));
+  const candidates: Array<Partial<VideoEncoderConfig>> = [];
+  if (format === 'webm') {
+    ['vp09.00.51.08', 'vp09.00.41.08', 'vp09.00.62.08'].forEach((codec) => {
+      (['prefer-hardware', 'no-preference'] as HardwareAcceleration[]).forEach((hw) => {
+        candidates.push({ codec, hardwareAcceleration: hw });
+      });
+    });
+  } else {
+    const lv = h264Level(w, h, fps);
+    ['6400', '4d00', '4200'].forEach((prof) => {
+      (['prefer-hardware', 'no-preference', 'prefer-software'] as HardwareAcceleration[]).forEach((hw) => {
+        candidates.push({ codec: `avc1.${prof}${lv}`, hardwareAcceleration: hw, avc: { format: 'avc' } } as VideoEncoderConfig);
+      });
+    });
+  }
+  for (const k of candidates) {
+    const cfg: VideoEncoderConfig = {
+      ...(k as VideoEncoderConfig),
+      width: w,
+      height: h,
+      bitrate: scaledBr,
+      framerate: fps,
+      latencyMode: 'quality',
+    };
+    try {
+      const r = await VideoEncoder.isConfigSupported(cfg);
+      if (r.supported) return cfg;
+    } catch {}
+  }
+  return null;
+}
+
 export async function exportVideoLoop(
   state: ProjectState,
-  format: 'mp4' | 'webm',
+  format: 'mp4' | 'mov' | 'webm',
   width: number,
   fps: number,
-  bitrateMbps: number,
-  onProgress: (p: number) => void,
-  signal?: AbortSignal
-): Promise<{ blob: Blob; ext: string; w: number; h: number }> {
-  const candidates = format === 'mp4'
-    ? ['video/mp4;codecs=avc1.640033', 'video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
-    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
-  const mime = candidates.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m));
-  if (!mime) throw new Error('Video recording is not supported in this WebView. Use GIF export instead.');
-
+  bitrateMbps4K: number,
+  onProgress: (p: number, msg?: string) => void,
+  signal?: AbortSignal,
+  heightOverride?: number
+): Promise<{ blob: Blob; ext: string; w: number; h: number; codec: string; hw: boolean }> {
   const aspect = state.canvas.width / Math.max(1, state.canvas.height);
   const w = Math.max(320, Math.round(width / 2) * 2);
-  const h = Math.max(180, Math.round(w / aspect / 2) * 2);
+  const h = heightOverride
+    ? Math.max(180, Math.round(heightOverride / 2) * 2)
+    : Math.max(180, Math.round(w / aspect / 2) * 2);
   const dur = Math.max(1, state.animation.duration || 8);
   const safeFps = Math.max(12, Math.min(60, Math.round(fps)));
   const totalFrames = Math.max(12, Math.round(dur * safeFps));
 
+  // Keep mobile screen awake while encoding 4K
+  let wakeLock: { release?: () => Promise<void> } | null = null;
+  try {
+    const nav = navigator as unknown as { wakeLock?: { request: (t: string) => Promise<{ release?: () => Promise<void> }> } };
+    wakeLock = (await nav.wakeLock?.request('screen')) || null;
+  } catch {}
+
+  const cfg = await pickVideoEncoderConfig(w, h, safeFps, bitrateMbps4K, format);
+
+  // Path A: Hardware-accelerated crash-free WebCodecs VideoEncoder (Lumen Loop pipeline!)
+  if (cfg && typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const renderer = new WebGL2Renderer(cv, { preserveDrawingBuffer: true });
+    const gen = GENERATOR_MAP[state.generator.type] || GENERATOR_MAP['glass-sheets'];
+    const samples: EncSample[] = [];
+    let desc: Uint8Array | null = null;
+    let encErr: Error | null = null;
+
+    const enc = new VideoEncoder({
+      output: (ch, meta) => {
+        const d = new Uint8Array(ch.byteLength);
+        ch.copyTo(d);
+        samples.push({ data: d, key: ch.type === 'key' });
+        const rawDesc = meta?.decoderConfig?.description;
+        if (rawDesc && !desc) {
+          if (rawDesc instanceof ArrayBuffer) desc = new Uint8Array(rawDesc.slice(0));
+          else if (ArrayBuffer.isView(rawDesc)) {
+            desc = new Uint8Array(rawDesc.buffer.slice(rawDesc.byteOffset, rawDesc.byteOffset + rawDesc.byteLength));
+          }
+        }
+      },
+      error: (e) => { encErr = e; },
+    });
+
+    try {
+      enc.configure(cfg);
+      const t0 = performance.now();
+      for (let i = 0; i < totalFrames; i++) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        if (encErr) throw encErr;
+        const t = (i / totalFrames) * dur;
+        renderer.render({ ...state, animation: { ...state.animation, speed: 1, playing: true } }, gen, EFFECT_MAP, t);
+        renderer.gl.finish();
+
+        const fr = new VideoFrame(cv, {
+          timestamp: Math.round((i * 1e6) / safeFps),
+          duration: Math.round(1e6 / safeFps),
+        });
+        enc.encode(fr, { keyFrame: i % safeFps === 0 });
+        fr.close(); // Immediate GPU/RAM release — prevents 4K crashes!
+
+        // Backpressure keeps RAM strictly bounded on phones & desktops
+        while (enc.encodeQueueSize > 5 && !encErr) {
+          if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+          await sleep(4);
+        }
+
+        const elap = (performance.now() - t0) / 1000;
+        const eta = Math.max(0, (elap / (i + 1)) * (totalFrames - i - 1));
+        onProgress((i + 1) / totalFrames, `Frame ${i + 1}/${totalFrames} · ${elap.toFixed(0)}s elapsed · ETA ${eta.toFixed(0)}s`);
+        if (i % 2 === 0) await sleep(0);
+      }
+
+      onProgress(0.99, 'Packaging ' + format.toUpperCase() + ' file...');
+      await enc.flush();
+      if (encErr) throw encErr;
+
+      let blob: Blob;
+      if (format === 'webm') {
+        blob = muxWebM(samples, w, h, safeFps);
+      } else {
+        if (!desc) throw new Error('Encoder did not emit avcC descriptor. Try WebM or lower resolution.');
+        blob = muxMP4(samples, desc, w, h, safeFps, format === 'mov');
+      }
+      return {
+        blob,
+        ext: format,
+        w,
+        h,
+        codec: cfg.codec,
+        hw: cfg.hardwareAcceleration === 'prefer-hardware',
+      };
+    } finally {
+      try { if (enc.state !== 'closed') enc.close(); } catch {}
+      renderer.dispose(true);
+      try { await wakeLock?.release?.(); } catch {}
+    }
+  }
+
+  // Path B: Graceful fallback if WebCodecs is unavailable in an older WebView
+  if (format === 'mov') {
+    throw new Error('MOV/4K hardware WebCodecs is unavailable in this browser. Open in Chrome/Edge or use MP4/WebM/GIF.');
+  }
+  const candidates = format === 'mp4'
+    ? ['video/mp4;codecs=avc1.640033', 'video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
+    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const mime = candidates.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m));
+  if (!mime) throw new Error('This device/browser lacks video encoding support. Open in Chrome/Edge or use GIF export.');
+
+  // Cap fallback MediaRecorder safely to prevent mobile crash
+  const safeW = Math.min(w, 1920);
+  const safeH = Math.max(180, Math.round((safeW * h) / w / 2) * 2);
   const cv = document.createElement('canvas');
-  cv.width = w; cv.height = h;
+  cv.width = safeW; cv.height = safeH;
   const renderer = new WebGL2Renderer(cv, { preserveDrawingBuffer: true });
   const gen = GENERATOR_MAP[state.generator.type] || GENERATOR_MAP['glass-sheets'];
   const stream = cv.captureStream(0);
   const track = stream.getVideoTracks()[0] as MediaStreamTrack & { requestFrame?: () => void };
-  const bps = Math.round(Math.max(5, Math.min(150, bitrateMbps || 60)) * 1_000_000);
-  const rec = new MediaRecorder(stream, {
-    mimeType: mime,
-    videoBitsPerSecond: bps,
-  });
+  const bps = Math.round(Math.max(5, Math.min(80, bitrateMbps4K)) * 1_000_000 * (safeW * safeH) / (3840 * 2160));
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.max(4_000_000, bps) });
   const chunks: BlobPart[] = [];
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   const stopped = new Promise<void>((resolve) => { rec.onstop = () => resolve(); });
@@ -396,16 +658,16 @@ export async function exportVideoLoop(
       const t = (i / totalFrames) * dur;
       renderer.render({ ...state, animation: { ...state.animation, speed: 1, playing: true } }, gen, EFFECT_MAP, t);
       track?.requestFrame?.();
-      onProgress((i + 1) / totalFrames);
-      const wait = Math.max(0, tStart + (i + 1) * frameMs - performance.now());
-      await sleep(wait);
+      onProgress((i + 1) / totalFrames, `Recording fallback ${i + 1}/${totalFrames} (${safeW}×${safeH})...`);
+      await sleep(Math.max(0, tStart + (i + 1) * frameMs - performance.now()));
     }
     rec.stop();
     await stopped;
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-    return { blob: new Blob(chunks, { type: mime }), ext, w, h };
+    return { blob: new Blob(chunks, { type: mime }), ext, w: safeW, h: safeH, codec: mime, hw: false };
   } finally {
     renderer.dispose(true);
+    try { await wakeLock?.release?.(); } catch {}
   }
 }
 

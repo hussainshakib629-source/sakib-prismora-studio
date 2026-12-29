@@ -445,6 +445,87 @@ export const PRESETS: PresetDef[] = [
       effects: [{ uid: 'e1', type: 'soft-glow', enabled: true, mix: 0.65, blend: 'normal', params: { radius: 28, strength: 0.62 } }],
     },
   },
+  // Top-Seller Motion & Interactive Mesh Additions (+8 -> 48 total)
+  {
+    id: 'multi-point-aurora',
+    name: 'Live Draggable Mesh',
+    collection: 'Mesh & Silk',
+    project: {
+      generator: { type: 'multi-glow', seed: 101, params: { softness: 0.65, drift: 0.42 } },
+      colors: { stops: makeStops(['#0f172a', '#7c3aed', '#06b6d4', '#f43f5e', '#fde047'], [[0.2, 0.28], [0.72, 0.22], [0.28, 0.76], [0.8, 0.72], [0.5, 0.5]]), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'grain', enabled: true, mix: 0.7, blend: 'normal', params: { amount: 0.05 } }],
+    },
+  },
+  {
+    id: 'fortune-corporate-wave',
+    name: 'Keynote Corporate Wave',
+    collection: 'Mesh & Silk',
+    project: {
+      generator: { type: 'corporate-ribbons', seed: 202, params: { waves: 6, amp: 0.16, glow: 0.9 } },
+      colors: { stops: makeStops(['#041126', '#0c4a6e', '#0284c7', '#38bdf8', '#e0f2fe']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'bloom', enabled: true, mix: 0.5, blend: 'normal', params: { threshold: 0.45, radius: 18, intensity: 0.55 } }],
+    },
+  },
+  {
+    id: 'luxury-gold-embers',
+    name: 'Gold Awards Bokeh',
+    collection: 'Cinema & Optical',
+    project: {
+      generator: { type: 'luxury-gold-dust', seed: 309, params: { density: 26, haze: 0.78 } },
+      colors: { stops: makeStops(['#080604', '#4a310e', '#c99326', '#fef08a']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'bloom', enabled: true, mix: 0.75, blend: 'normal', params: { threshold: 0.38, radius: 22, intensity: 0.72 } }],
+    },
+  },
+  {
+    id: 'ai-network-cyan',
+    name: 'AI Neural Network',
+    collection: 'Geometric & Tech',
+    project: {
+      generator: { type: 'ai-neural-web', seed: 412, params: { nodes: 4.8, pulse: 1.25 } },
+      colors: { stops: makeStops(['#020814', '#082f49', '#00e5ff', '#d8faff']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'bloom', enabled: true, mix: 0.65, blend: 'normal', params: { threshold: 0.42, radius: 20, intensity: 0.65 } }],
+    },
+  },
+  {
+    id: 'emerald-gold-marble',
+    name: 'Emerald Gold Marble',
+    collection: 'Liquid & Chrome',
+    project: {
+      generator: { type: 'marble-gold-vein', seed: 515, params: { scale: 2.1, veins: 1.2 } },
+      colors: { stops: makeStops(['#02120d', '#064e3b', '#10b981', '#fef08a']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [],
+    },
+  },
+  {
+    id: 'glass-ball-wave',
+    name: 'Glass Sphere Wave',
+    collection: 'Premium Glass',
+    project: {
+      generator: { type: 'glass-sphere-array', seed: 620, params: { grid: 6.0, wave: 0.48 } },
+      colors: { stops: makeStops(['#090514', '#4338ca', '#c084fc', '#f5d0fe']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'grain', enabled: true, mix: 0.6, blend: 'normal', params: { amount: 0.04 } }],
+    },
+  },
+  {
+    id: 'peach-horizon-clouds',
+    name: 'Pastel Sky Clouds',
+    collection: 'Aurora & Cosmic',
+    project: {
+      generator: { type: 'sunset-clouds', seed: 730, params: { puff: 1.8, sun: 1.05 } },
+      colors: { stops: makeStops(['#1b1440', '#6d28d9', '#f472b6', '#fde68a', '#fffbeb']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [],
+    },
+  },
+  {
+    id: 'fiber-data-tunnel',
+    name: 'Neon Fiber Tunnel',
+    collection: 'Geometric & Tech',
+    project: {
+      generator: { type: 'cyber-tunnel', seed: 840, params: { rings: 8.5, twist: 0.9 } },
+      colors: { stops: makeStops(['#04020d', '#581c87', '#e11d48', '#22d3ee', '#ffffff']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'bloom', enabled: true, mix: 0.8, blend: 'normal', params: { threshold: 0.36, radius: 22, intensity: 0.8 } }],
+    },
+  },
 ];
 
 export const PRESET_MAP: Record<string, PresetDef> = Object.fromEntries(

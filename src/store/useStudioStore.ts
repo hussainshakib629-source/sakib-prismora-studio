@@ -77,10 +77,10 @@ export function createInitialProject(): ProjectState {
       playing: true,
       flow: true,
       points: true,
-      colors: false,
+      colors: true,
       effects: true,
       speed: 1.0,
-      intensity: 0.55,
+      intensity: 0.65,
       direction: 30,
       loop: true,
       duration: 8.0,
@@ -179,7 +179,7 @@ interface StudioStore {
   setImageUrl: (url: string | null) => void;
 
   updateStop: (id: string, patch: Partial<ColorStop>, record?: boolean) => void;
-  addStop: () => void;
+  addStop: (coords?: [number, number]) => void;
   removeStop: (id: string) => void;
   setColorMeta: (patch: Partial<ProjectState['colors']>) => void;
 
@@ -421,15 +421,20 @@ export const useStudioStore = create<StudioStore>((set, get) => {
       }
     },
 
-    addStop: () => commitWithHistory((s) => {
+    addStop: (coords) => commitWithHistory((s) => {
       if (s.project.colors.stops.length >= 12) return {};
-      const id = `s_${Date.now().toString(36)}`;
+      const palette = ['#00e5ff', '#ff2e97', '#7b2cff', '#ffb703', '#38f9a5', '#ff6b4a', '#5b7cfa', '#c77dff'];
+      const id = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      const x = coords ? Math.max(0.02, Math.min(0.98, coords[0])) : 0.2 + ((s.project.colors.stops.length * 0.23) % 0.65);
+      const y = coords ? Math.max(0.02, Math.min(0.98, coords[1])) : 0.2 + ((s.project.colors.stops.length * 0.31) % 0.65);
+      const pos = Math.max(0, Math.min(1, Number(((x + y) * 0.5).toFixed(3))));
+      const color = palette[s.project.colors.stops.length % palette.length];
       return {
         project: {
           ...s.project,
           colors: {
             ...s.project.colors,
-            stops: [...s.project.colors.stops, { id, color: '#ff8a4c', pos: 0.5, alpha: 1, x: 0.5, y: 0.5 }],
+            stops: [...s.project.colors.stops, { id, color, pos, alpha: 1, x, y }],
           },
         },
       };

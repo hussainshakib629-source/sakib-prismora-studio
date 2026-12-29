@@ -25,6 +25,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { Toast } from './components/Toast';
+import { ToolTip } from './components/ToolTip';
 import { triggerDownload } from './engine/exporter';
 import { useStudioStore } from './store/useStudioStore';
 import type { ProjectState } from './types';
@@ -369,6 +370,7 @@ export function App() {
       <ExportModal />
       <ShortcutsModal />
       <Toast />
+      <ToolTip />
     </div>
   );
 }

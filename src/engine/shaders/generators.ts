@@ -959,6 +959,272 @@ vec4 generate(vec2 uv, vec2 p) {
   return vec4(clamp(col, 0.0, 1.0), 1.0);
 }`,
   },
+  // ---- TOP-SELLER ADOBE STOCK / MOTION VIDEO EXPANSION (+8 -> 40 TOTAL!) ----
+  {
+    id: 'multi-glow',
+    name: 'Multi-Point Mesh',
+    category: 'Mesh',
+    description: 'Interactive getgradients-style moving mesh driven by draggable color handles (double-click canvas to add stop).',
+    colorMode: 'mesh',
+    minStops: 3,
+    maxStops: 12,
+    useTPS: true,
+    params: [
+      { key: 'softness', label: 'Orb radius', type: 'number', min: 0.25, max: 1.4, step: 0.02, default: 0.68 },
+      { key: 'drift', label: 'Flow warp', type: 'number', min: 0.0, max: 1.2, step: 0.02, default: 0.35 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec2 lv = loopVec(0.28 * u_motion);
+  vec2 q = p + vec2(fbm(p * 1.6 + lv), fbm(p * 1.6 - lv + vec2(3.1, -1.7))) * 0.16 * p_drift;
+  vec3 tpsCol = evalMeshTPS(q);
+  // Weighted radial glowing orbs around every draggable stop for vivid depth
+  vec3 orbSum = vec3(0.0);
+  float wSum = 0.001;
+  float r2Scale = 1.0 / max(p_softness * p_softness, 0.06);
+  for (int i = 0; i < 16; i++) {
+    if (i >= u_count) break;
+    vec2 d = q - u_pts[i];
+    float w = exp(-dot(d, d) * r2Scale * 2.2);
+    orbSum += u_stops[i].rgb * w;
+    wSum += w;
+  }
+  vec3 col = mix(tpsCol, orbSum / wSum, 0.48);
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'corporate-ribbons',
+    name: 'Corporate Waves',
+    category: 'Mesh',
+    description: 'Clean Fortune-500 keynote translucent flowing wave ribbons — perennial Adobe Stock bestseller.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'waves', label: 'Ribbon layers', type: 'int', min: 3, max: 10, step: 1, default: 6 },
+      { key: 'amp', label: 'Wave height', type: 'number', min: 0.05, max: 0.35, step: 0.01, default: 0.16 },
+      { key: 'glow', label: 'Edge glow', type: 'number', min: 0.1, max: 1.5, step: 0.02, default: 0.85 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec3 col = mix(rampAt(0.04).rgb, rampAt(0.22).rgb, clamp(1.0 - uv.y * 0.9, 0.0, 1.0));
+  int n = clamp(p_waves, 3, 10);
+  float ph = u_phase * TAU * u_motion;
+  for (int i = 0; i < 10; i++) {
+    if (i >= n) break;
+    float f = float(i) / float(max(n - 1, 1));
+    float yW = 0.25 + f * 0.5 + sin(p.x * (2.0 + f * 1.4) + ph + float(i) * 0.9 + u_seed * 0.05) * p_amp;
+    float d = p.y - (yW - 0.5);
+    float band = exp(-(d * d) * 38.0) * 0.34;
+    float edge = exp(-abs(d) * 95.0) * 0.55 * p_glow;
+    vec3 wc = rampAt(clamp(0.32 + f * 0.65, 0.0, 1.0)).rgb;
+    col = mix(col, wc, clamp(band + edge * 0.65, 0.0, 0.9));
+    col += wc * edge * 0.35;
+  }
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'luxury-gold-dust',
+    name: 'Gold Particles',
+    category: 'Light',
+    description: 'Rising champagne-gold bokeh embers and soft luxury light haze — top wedding & awards loop.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'density', label: 'Particles', type: 'int', min: 10, max: 32, step: 1, default: 24 },
+      { key: 'haze', label: 'Silk haze', type: 'number', min: 0.0, max: 1.4, step: 0.02, default: 0.72 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  float h = fbm(p * 1.8 + loopVec(0.22 * u_motion) + seedOffset(3.0) * 0.05) * 0.5 + 0.5;
+  vec3 col = rampAt(0.03).rgb * 0.4 + rampAt(0.55).rgb * h * h * 0.38 * p_haze;
+  int n = clamp(p_density, 10, 32);
+  for (int i = 0; i < 32; i++) {
+    if (i >= n) break;
+    float fi = float(i);
+    vec2 s = hash22(vec2(fi * 4.3 + u_seed * 0.17, fi * 9.1 - u_seed * 0.11));
+    float y = fract(s.y - u_phase * u_motion * (0.4 + s.x * 0.6)) - 0.5;
+    float x = (s.x - 0.5) * u_aspect * 1.15 + sin(u_phase * TAU * u_motion + fi * 1.7) * 0.05;
+    float r = 0.008 + 0.032 * hash11(fi + u_seed * 0.23);
+    float d = length(p - vec2(x, y));
+    float spark = exp(-d * d / max(r * r * 0.35, 1e-5));
+    float tw = 0.55 + 0.45 * sin(u_phase * TAU * 2.0 * u_motion + fi * 2.3);
+    col += rampAt(clamp(0.68 + s.x * 0.32, 0.0, 1.0)).rgb * spark * tw * 0.92;
+  }
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'ai-neural-web',
+    name: 'AI Neural Web',
+    category: 'Geometric',
+    description: 'Connected glowing digital data nodes and pulsing network links — massive AI/Tech stock bestseller.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'nodes', label: 'Network scale', type: 'number', min: 2.0, max: 9.0, step: 0.2, default: 4.8 },
+      { key: 'pulse', label: 'Node glow', type: 'number', min: 0.3, max: 2.0, step: 0.05, default: 1.2 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec3 col = rampAt(0.03).rgb * 0.55;
+  vec2 q = p * p_nodes;
+  vec2 id = floor(q);
+  vec2 f = fract(q);
+  float minD = 8.0;
+  vec2 nearest = vec2(0.0);
+  float ph = u_phase * TAU * u_motion;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 g = vec2(float(x), float(y));
+      vec2 o = hash22(id + g + u_seed * 0.07);
+      o = 0.5 + 0.38 * sin(ph + TAU * o);
+      vec2 pt = g + o - f;
+      float d = length(pt);
+      if (d < minD) { minD = d; nearest = pt; }
+      float node = exp(-d * d * 48.0) * p_pulse;
+      col += rampAt(clamp(0.65 + o.x * 0.35, 0.0, 1.0)).rgb * node * 0.9;
+    }
+  }
+  // Glowing connecting links between neighboring nodes
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 g = vec2(float(x), float(y));
+      vec2 o = hash22(id + g + u_seed * 0.07);
+      o = 0.5 + 0.38 * sin(ph + TAU * o);
+      vec2 pt = g + o - f;
+      vec2 seg = pt - nearest;
+      float sl = dot(seg, seg);
+      if (sl > 0.01 && sl < 1.9) {
+        float h = clamp(dot(-nearest, seg) / sl, 0.0, 1.0);
+        float ld = length(-nearest - seg * h);
+        col += rampAt(0.75).rgb * exp(-ld * 62.0) * 0.28 * p_pulse;
+      }
+    }
+  }
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'marble-gold-vein',
+    name: 'Marble & Gold',
+    category: 'Painterly',
+    description: 'Luxury poured emerald/obsidian stone marble veined with shimmering metallic gold cracks.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'scale', label: 'Stone scale', type: 'number', min: 1.0, max: 4.5, step: 0.1, default: 2.1 },
+      { key: 'veins', label: 'Gold veins', type: 'number', min: 0.2, max: 2.0, step: 0.05, default: 1.15 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec2 lv = loopVec(0.14 * u_motion);
+  vec2 q = p * p_scale + seedOffset(5.0) * 0.07;
+  float w = fbm(q + lv);
+  float stone = fbm(q * 1.4 + vec2(w * 2.2, -w * 1.8));
+  float vein = 1.0 - abs(sin((q.x + q.y * 0.7 + stone * 2.6) * 2.8));
+  vein = pow(max(1e-5, vein), 16.0) * p_veins;
+  vec3 base = mix(rampAt(0.06).rgb, rampAt(0.38).rgb, clamp(stone * 0.5 + 0.5, 0.0, 1.0));
+  vec3 gold = mix(vec3(0.85, 0.65, 0.22), vec3(1.0, 0.94, 0.68), clamp(vein, 0.0, 1.0));
+  return vec4(clamp(mix(base, gold, clamp(vein, 0.0, 1.0)), 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'glass-sphere-array',
+    name: 'Glass Sphere Wave',
+    category: '3D Glass',
+    description: 'Floating matrix of 3D shaded refractive glass spheres undulating in harmonic waves.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'grid', label: 'Sphere density', type: 'number', min: 3.0, max: 10.0, step: 0.5, default: 6.0 },
+      { key: 'wave', label: 'Wave height', type: 'number', min: 0.0, max: 1.0, step: 0.02, default: 0.45 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec3 col = rampAt(clamp(0.08 + (1.0 - uv.y) * 0.25, 0.0, 1.0)).rgb;
+  vec2 g = p * p_grid;
+  vec2 id = floor(g);
+  vec2 f = fract(g) - 0.5;
+  float ph = u_phase * TAU * u_motion;
+  float h = sin(id.x * 0.7 + id.y * 0.6 + ph) * 0.5 + 0.5;
+  float rad = 0.24 + h * 0.14 * p_wave;
+  float d = length(f);
+  if (d < rad) {
+    vec2 n2 = f / max(rad, 0.01);
+    float nz = sqrt(max(0.0, 1.0 - dot(n2, n2)));
+    vec3 N = vec3(n2, nz);
+    vec3 L = normalize(vec3(-0.45, -0.55, 0.7));
+    float diff = max(dot(N, L), 0.0);
+    float spec = pow(max(dot(reflect(-L, N), vec3(0.0, 0.0, 1.0)), 1e-5), 14.0);
+    float fres = pow(max(1.0 - nz, 1e-5), 3.0);
+    vec3 body = rampAt(clamp(0.28 + h * 0.58 + n2.y * 0.16, 0.0, 1.0)).rgb;
+    col = body * (0.35 + diff * 0.72) + vec3(0.95, 0.98, 1.0) * (spec * 0.78 + fres * 0.42);
+  } else {
+    col += rampAt(clamp(0.35 + h * 0.45, 0.0, 1.0)).rgb * exp(-(d - rad) * 9.0) * 0.22;
+  }
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'sunset-clouds',
+    name: 'Horizon Clouds',
+    category: 'Light',
+    description: 'Serene volumetric drifting sky clouds glowing with sunlit editorial horizon gradients.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'puff', label: 'Cloud softness', type: 'number', min: 0.8, max: 3.5, step: 0.1, default: 1.8 },
+      { key: 'sun', label: 'Sun glow', type: 'number', min: 0.2, max: 1.8, step: 0.05, default: 1.0 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec2 lv = loopVec(0.2 * u_motion);
+  vec2 q = vec2(p.x * p_puff + lv.x, (uv.y - 0.5) * 2.8 + lv.y * 0.2);
+  float c1 = fbm(q + seedOffset(2.0) * 0.05) * 0.5 + 0.5;
+  float c2 = fbm(q * 2.1 - lv * 0.4) * 0.5 + 0.5;
+  float cloud = smoothstep(0.34, 0.82, c1 * 0.65 + c2 * 0.42);
+  float sunD = length(vec2(p.x, uv.y - 0.56));
+  float sunG = exp(-sunD * 3.0) * p_sun;
+  vec3 sky = mix(rampAt(0.08).rgb, rampAt(0.68).rgb, clamp(uv.y * 1.15, 0.0, 1.0));
+  vec3 col = mix(sky, rampAt(clamp(0.55 + sunG * 0.45, 0.0, 1.0)).rgb, cloud * 0.72) + rampAt(0.95).rgb * sunG * 0.35;
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'cyber-tunnel',
+    name: 'Neon Data Tunnel',
+    category: 'Cosmic',
+    description: 'Infinite flying fiber-optic sci-fi ring tunnel — top-selling 4K VJ & tech motion loop.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'rings', label: 'Tunnel depth', type: 'number', min: 3.0, max: 14.0, step: 0.5, default: 8.0 },
+      { key: 'twist', label: 'Spiral twist', type: 'number', min: -3.0, max: 3.0, step: 0.1, default: 0.8 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  float r = max(length(p), 0.02);
+  float a = atan(p.y, p.x);
+  float z = 0.75 / r - u_phase * 2.0 * u_motion;
+  float twistA = a + z * p_twist * 0.15;
+  float ring = smoothstep(0.14, 0.0, abs(fract(z * p_rings * 0.25) - 0.5));
+  float spoke = smoothstep(0.08, 0.0, abs(fract(twistA * 8.0 / TAU) - 0.5));
+  float depthFade = smoothstep(0.02, 0.36, r);
+  float grid = max(ring, spoke * 0.65) * depthFade;
+  vec3 coreGlow = rampAt(0.92).rgb * exp(-r * 6.5) * 0.9;
+  vec3 col = mix(rampAt(0.03).rgb, rampAt(clamp(0.4 + fract(z * 0.2) * 0.6, 0.0, 1.0)).rgb, grid * 0.92) + coreGlow;
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
 ];
 
 export const GENERATOR_MAP: Record<string, GeneratorDef> = Object.fromEntries(

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface DropdownItem {
   value: string;
@@ -28,14 +29,15 @@ export function AnimatedDropdown({
   const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setQuery('');
-      }
+      const t = e.target as Node;
+      if (rootRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
+      setQuery('');
     };
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -43,17 +45,22 @@ export function AnimatedDropdown({
         setQuery('');
       }
     };
-    const onScrollOrResize = () => {
+    const onScrollOrResize = (e: Event) => {
+      if (e.type === 'scroll' && popRef.current && e.target instanceof Node && popRef.current.contains(e.target)) {
+        return;
+      }
       setOpen(false);
       setQuery('');
     };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onEsc);
     window.addEventListener('resize', onScrollOrResize);
+    window.addEventListener('scroll', onScrollOrResize, true);
     return () => {
       document.removeEventListener('mousedown', onDoc);
       document.removeEventListener('keydown', onEsc);
       window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('scroll', onScrollOrResize, true);
     };
   }, [open]);
 
@@ -61,13 +68,20 @@ export function AnimatedDropdown({
     if (!open && btnRef.current) {
       const r = btnRef.current.getBoundingClientRect();
       const below = window.innerHeight - r.bottom;
-      const up = below < 240 && r.top > below;
+      const above = r.top;
+      const up = below < 230 && above > below;
+      const avail = Math.max(110, (up ? above : below) - 12);
+      const maxH = Math.min(240, avail);
+      const w = Math.min(window.innerWidth - 16, Math.max(r.width, 210));
+      const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left));
       setFlipUp(up);
       setPopPos({
         position: 'fixed',
-        left: `${Math.max(8, Math.min(window.innerWidth - Math.max(160, r.width) - 8, r.left))}px`,
-        width: `${Math.max(160, r.width)}px`,
+        left: `${left}px`,
+        width: `${w}px`,
+        maxHeight: `${maxH}px`,
         right: 'auto',
+        zIndex: 260,
         ...(up ? { bottom: `${window.innerHeight - r.top + 5}px`, top: 'auto' } : { top: `${r.bottom + 5}px`, bottom: 'auto' }),
       });
     }
@@ -81,17 +95,9 @@ export function AnimatedDropdown({
     ? items.filter((i) => i.label.toLowerCase().includes(ql) || (i.sub || '').toLowerCase().includes(ql))
     : items;
 
-  return (
-    <div className={`edd ${open ? 'open' : ''}`} ref={rootRef}>
-      <button id={id} type="button" ref={btnRef} className="eddb" onClick={toggle} aria-expanded={open}>
-        <span className="eddb-left">
-          {selected?.swatch && <span className="edd-thumb" style={{ background: selected.swatch }} />}
-          <span className="eddb-lbl">{selected ? selected.label : placeholder}</span>
-        </span>
-        <span className="chev" aria-hidden="true" />
-      </button>
-
-      <div className={`eddp ${flipUp ? 'up' : ''} ${open ? 'show' : ''}`} style={popPos} role="listbox">
+  const menu = open && typeof document !== 'undefined'
+    ? createPortal(
+      <div ref={popRef} className={`eddp portal ${flipUp ? 'up' : ''} show`} style={popPos} role="listbox">
         {items.length > 7 && (
           <input
             type="search"
@@ -132,7 +138,21 @@ export function AnimatedDropdown({
             );
           })
         )}
-      </div>
+      </div>,
+      document.body
+    )
+    : null;
+
+  return (
+    <div className={`edd ${open ? 'open' : ''}`} ref={rootRef}>
+      <button id={id} type="button" ref={btnRef} className="eddb" onClick={toggle} aria-expanded={open}>
+        <span className="eddb-left">
+          {selected?.swatch && <span className="edd-thumb" style={{ background: selected.swatch }} />}
+          <span className="eddb-lbl">{selected ? selected.label : placeholder}</span>
+        </span>
+        <span className="chev" aria-hidden="true" />
+      </button>
+      {menu}
     </div>
   );
 }

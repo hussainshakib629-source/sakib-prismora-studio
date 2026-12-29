@@ -295,7 +295,7 @@ export function InspectorPanel() {
               value={project.colors.interpolation}
               onChange={(val) => setColorMeta({ interpolation: val as 'oklab' | 'linear' })}
             />
-            <button onClick={addStop} disabled={project.colors.stops.length >= 12}>
+            <button onClick={() => addStop()} disabled={project.colors.stops.length >= 12}>
               <Plus size={12} /> Add Stop
             </button>
           </div>

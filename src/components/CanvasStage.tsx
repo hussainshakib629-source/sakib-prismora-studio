@@ -41,9 +41,11 @@ export function CanvasStage() {
     setTimeSec,
     setAnimation,
     updateStop,
+    addStop,
     setGenParam,
     updateEffectParam,
     surpriseMe,
+    showToast,
   } = useStudioStore();
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -224,10 +226,31 @@ export function CanvasStage() {
         </div>
       )}
 
+      {genDef?.useTPS && showHandles && (
+        <div className="mesh-hint">
+          Drag dots · 2× click to add color ({project.colors.stops.length}/12)
+        </div>
+      )}
+
       <div
         ref={artboardRef}
         className={`artboard ${showChecker || project.canvas.transparent ? 'checker' : ''}`}
         style={{ width: box.w, height: box.h }}
+        onDoubleClick={(e) => {
+          if (!genDef?.useTPS) return;
+          if ((e.target as HTMLElement)?.closest('.pt-handle')) return;
+          const ab = artboardRef.current;
+          if (!ab) return;
+          if (project.colors.stops.length >= 12) {
+            showToast('Max 12 color stops reached');
+            return;
+          }
+          const rect = ab.getBoundingClientRect();
+          const u = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / Math.max(1, rect.width)));
+          const v = Math.max(0.02, Math.min(0.98, (e.clientY - rect.top) / Math.max(1, rect.height)));
+          addStop([u, v]);
+          showToast('Added color stop — drag to blend!');
+        }}
       >
         <canvas ref={canvasRef} />
         {showHandles && (
@@ -239,6 +262,7 @@ export function CanvasStage() {
                 title={`Drag color stop (${s.color})`}
                 style={{ left: `${s.x * 100}%`, top: `${s.y * 100}%`, background: s.color }}
                 onPointerDown={startDrag((u, v) => updateStop(s.id, { x: u, y: v }))}
+                onDoubleClick={(e) => e.stopPropagation()}
               />
             ))}
 

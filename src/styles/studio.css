@@ -28,10 +28,10 @@
   --shadow-artboard: 0 28px 72px -24px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.08);
   --shadow-pop: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 18px 48px -12px rgba(0, 0, 0, 0.24);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --header-h: 48px;
-  --rail-w: 48px;
-  --drawer-w: 252px;
-  --insp-w: 312px;
+  --header-h: 42px;
+  --rail-w: 42px;
+  --drawer-w: 224px;
+  --insp-w: 276px;
 }
 
 /* Exact obsidian colors from Sakib_Prismora_Studio_Pro-705tdg.html */
@@ -82,9 +82,10 @@ html, body, #root {
   margin: 0;
   padding: 0;
   height: 100%;
+  height: 100dvh;
   background: var(--app);
   color: var(--ink);
-  font: 500 12.5px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Bengali", "Helvetica Neue", Arial, sans-serif;
+  font: 500 11.5px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Bengali", "Helvetica Neue", Arial, sans-serif;
   letter-spacing: -0.01em;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
@@ -1169,4 +1170,140 @@ button.primary:hover:not(:disabled)::after { transform: translateX(120%); }
 /* Keep animated dropdowns unclipped above sibling controls in modals */
 .modal-body .edd.open { z-index: 95; }
 .modal-body .ctrl-row { position: relative; }
+
+/* ==========================================================================
+   MOBILE CHROME 100dvh VIEWPORT FIX + COMPACT STUDIO + GLOBAL TOOLTIP
+   ========================================================================== */
+.app-shell {
+  height: 100dvh;
+  max-height: 100dvh;
+}
+.modal-bg {
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+.modal {
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+}
+.modal-head {
+  flex-shrink: 0;
+  padding: 10px 13px;
+  font-size: 13px;
+}
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 13px;
+  gap: 9px;
+}
+.modal-foot {
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  background: var(--raised);
+  padding: 9px 13px calc(9px + env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 20px rgba(0, 0, 0, 0.25);
+  z-index: 4;
+}
+
+/* Slightly more compact buttons/inputs/drawer/inspector for comfortable PC & phone control */
+button { padding: 4px 8px; border-radius: 6px; font-size: 11.5px; }
+button.icon-btn { width: 26px; height: 26px; }
+.drawer-head { padding: 8px 9px 6px; gap: 5px; }
+.drawer-scroll { padding: 8px; gap: 9px; }
+.thumb-grid { gap: 5px; }
+.thumb-lbl { font-size: 10px; }
+.inspector { padding: 6px; gap: 6px; }
+.insp-brand { padding: 7px 8px; gap: 7px; }
+.insp-brand img { width: 32px; height: 32px; }
+details.insp-sec > summary { padding: 7px 9px; font-size: 11.5px; }
+.insp-body { padding: 7px 9px 9px; gap: 7px; }
+.stage { padding: 26px 18px 52px; }
+.stage-bar { bottom: 8px; padding: 3px 6px; }
+
+/* Sleek global hover & click floating tooltip showing exact tool name */
+.global-tooltip {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 220;
+  pointer-events: none;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: rgba(14, 15, 22, 0.94);
+  border: 1px solid rgba(0, 212, 255, 0.42);
+  color: #f4f5f8;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+  max-width: 82vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  animation: tipPop 0.14s var(--ease);
+}
+:root:not(.dark) .global-tooltip {
+  background: rgba(20, 20, 26, 0.94);
+  color: #fff;
+}
+@keyframes tipPop {
+  from { opacity: 0; transform: translate(-50%, calc(-100% + 4px)) scale(0.95); }
+  to { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+}
+
+/* Interactive mesh gradient handle pulse */
+.pt-handle {
+  box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.25), 0 2px 8px rgba(0, 0, 0, 0.72);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.artboard, .gizmo-layer, .stage-bar, .stage-hud-tl, .stage-hud-tr, .topbar, .icon-rail, .drawer, .thumb-card {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.eddp.portal {
+  z-index: 260;
+  animation: tipDropIn 0.16s var(--ease);
+}
+@keyframes tipDropIn {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.mesh-hint {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgba(14, 15, 22, 0.78);
+  border: 1px solid rgba(0, 212, 255, 0.34);
+  color: rgba(244, 245, 248, 0.9);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 6;
+  backdrop-filter: blur(8px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (max-width: 900px), (max-height: 460px) {
+  .mesh-hint {
+    top: 38px;
+    font-size: 9px;
+    padding: 1.5px 7px;
+  }
+}
+
 
