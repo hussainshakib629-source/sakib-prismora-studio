@@ -228,6 +228,9 @@ export function App() {
 
   return (
     <div className={`app-shell ${focusMode ? 'focus-mode' : ''}`} data-mob-tab={mobileTab}>
+      {/* Ambient Background Drift (GPU-accelerated, pauses during exports via body.busy) */}
+      <div className="aur" aria-hidden="true"><i /><i /><i /></div>
+
       <header className="topbar">
         <div className="tb-left">
           <div className="tb-brand" onClick={() => setRoute('generators')}>
@@ -285,26 +288,27 @@ export function App() {
       </header>
 
       <div className="workspace">
-        {/* Desktop / Landscape Navigation Rail */}
-        <nav className="icon-rail" aria-label="Studio navigation">
+        {/* Expandable Desktop / Landscape Navigation Rail */}
+        <nav className="icon-rail" id="rail" aria-label="Studio navigation">
           <button className={`rail-btn ${route === 'generators' ? 'active' : ''}`} onClick={() => setRoute('generators')} title="Generators (1)">
-            <Layers size={17} />
+            <Layers size={17} className="rail-ic" /><span className="rail-txt">Generators</span>
           </button>
           <button className={`rail-btn ${route === 'effects' ? 'active' : ''}`} onClick={() => setRoute('effects')} title="Effects (2)">
-            <Wand2 size={17} />
+            <Wand2 size={17} className="rail-ic" /><span className="rail-txt">Effects</span>
           </button>
           <button className={`rail-btn ${route === 'presets' ? 'active' : ''}`} onClick={() => setRoute('presets')} title="Presets (3)">
-            <Sparkles size={17} />
+            <Sparkles size={17} className="rail-ic" /><span className="rail-txt">Presets</span>
           </button>
           <button className={`rail-btn ${route === 'gallery' ? 'active' : ''}`} onClick={() => setRoute('gallery')} title="Gallery (4)">
-            <LayoutGrid size={17} />
+            <LayoutGrid size={17} className="rail-ic" /><span className="rail-txt">Gallery</span>
           </button>
           <div className="rail-spacer" />
           <button className="rail-btn" onClick={() => setShortcutsOpen(true)} title="Shortcuts (?)">
-            <Keyboard size={16} />
+            <Keyboard size={16} className="rail-ic" /><span className="rail-txt">Shortcuts</span>
           </button>
           <button className="rail-btn" onClick={toggleTheme} title={theme === 'dark' ? 'Light Mode (T)' : 'Dark Mode (T)'}>
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            {theme === 'dark' ? <Sun size={16} className="rail-ic" /> : <Moon size={16} className="rail-ic" />}
+            <span className="rail-txt">{theme === 'dark' ? 'Daylight' : 'Obsidian'}</span>
           </button>
         </nav>
 

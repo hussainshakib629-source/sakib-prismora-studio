@@ -1,7 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { exportGifLoop, exportRasterImage, exportSvg, exportVideoLoop, triggerDownload } from '../engine/exporter';
 import { useStudioStore } from '../store/useStudioStore';
+import { AnimatedDropdown, SlidingTabs } from './AnimatedDropdown';
+
+const pctStyle = (val: number, min: number, max: number) => ({
+  ['--p' as string]: `${Math.max(0, Math.min(100, ((val - min) / Math.max(1e-6, max - min)) * 100))}%`,
+});
 
 type ExportFormat = 'png' | 'jpg' | 'webp' | 'svg' | 'gif' | 'mp4' | 'webm' | 'json';
 
@@ -31,6 +36,11 @@ export function ExportModal() {
   const [status, setStatus] = useState('');
   const abortRef = useRef<AbortController | null>(null);
   const startTsRef = useRef(0);
+
+  useEffect(() => {
+    document.body.classList.toggle('busy', busy);
+    return () => { document.body.classList.remove('busy'); };
+  }, [busy]);
 
   if (!exportOpen) return null;
 
@@ -170,22 +180,28 @@ export function ExportModal() {
                     })()}
                   </span>
                 </div>
-                <div className="seg">
-                  {[0.5, 1, 1.5, 2, 3].map((s) => (
-                    <button key={s} className={scale === s ? 'active' : ''} onClick={() => setScale(s)}>{s}×</button>
-                  ))}
-                </div>
+                <SlidingTabs
+                  options={[0.5, 1, 1.5, 2, 3].map((s) => ({ value: s, label: `${s}×` }))}
+                  value={scale}
+                  onChange={(s) => setScale(Number(s))}
+                />
               </div>
               {fmt === 'png' && (
-                <label className="toggle-line">
+                <label className="sw-row">
                   <span>Transparent Alpha background</span>
-                  <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} />
+                  <span className="sw">
+                    <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} />
+                    <i />
+                  </span>
                 </label>
               )}
               {fmt === 'jpg' && (
-                <label className="toggle-line">
+                <label className="sw-row">
                   <span>Strict 10–44 MB Organic Stock Lock</span>
-                  <input type="checkbox" checked={stockLock} onChange={(e) => setStockLock(e.target.checked)} />
+                  <span className="sw">
+                    <input type="checkbox" checked={stockLock} onChange={(e) => setStockLock(e.target.checked)} />
+                    <i />
+                  </span>
                 </label>
               )}
               {(fmt === 'jpg' || fmt === 'webp' || (fmt === 'png' && !transparent)) && (
@@ -194,7 +210,7 @@ export function ExportModal() {
                     <span>Darkroom Micro-Grain (%)</span>
                     <input type="number" className="sp-num" min={0} max={12} step={0.5} value={grainPct} onChange={(e) => setGrainPct(Number(e.target.value))} />
                   </div>
-                  <input type="range" min={0} max={12} step={0.5} value={grainPct} onChange={(e) => setGrainPct(Number(e.target.value))} />
+                  <input type="range" className="rng" style={pctStyle(grainPct, 0, 12)} min={0} max={12} step={0.5} value={grainPct} title="Double-click to reset" onChange={(e) => setGrainPct(Number(e.target.value))} onDoubleClick={() => setGrainPct(2)} />
                 </div>
               )}
               {(fmt === 'jpg' || fmt === 'webp') && (
@@ -203,7 +219,7 @@ export function ExportModal() {
                     <span>Quality (%)</span>
                     <input type="number" className="sp-num" min={60} max={100} value={Math.round(quality * 100)} onChange={(e) => setQuality(Math.max(0.6, Math.min(1, Number(e.target.value) / 100)))} />
                   </div>
-                  <input type="range" min={0.6} max={1} step={0.02} value={quality} onChange={(e) => setQuality(Number(e.target.value))} />
+                  <input type="range" className="rng" style={pctStyle(quality, 0.6, 1)} min={0.6} max={1} step={0.02} value={quality} title="Double-click to reset" onChange={(e) => setQuality(Number(e.target.value))} onDoubleClick={() => setQuality(0.92)} />
                 </div>
               )}
             </>
@@ -213,20 +229,28 @@ export function ExportModal() {
             <div className="grid-2">
               <div className="ctrl-row">
                 <div className="ctrl-head"><span>Width</span></div>
-                <select value={vidWidth} onChange={(e) => setVidWidth(Number(e.target.value))}>
-                  <option value={640}>640px</option>
-                  <option value={960}>960px</option>
-                  <option value={1280}>1280px (HD)</option>
-                </select>
+                <AnimatedDropdown
+                  value={String(vidWidth)}
+                  items={[
+                    { value: '640', label: '640px' },
+                    { value: '960', label: '960px' },
+                    { value: '1280', label: '1280px (HD)' },
+                  ]}
+                  onSelect={(v) => setVidWidth(Number(v))}
+                />
               </div>
               <div className="ctrl-row">
                 <div className="ctrl-head"><span>FPS</span></div>
-                <select value={fps} onChange={(e) => setFps(Number(e.target.value))}>
-                  <option value={12}>12 fps</option>
-                  <option value={24}>24 fps</option>
-                  <option value={30}>30 fps</option>
-                  <option value={60}>60 fps</option>
-                </select>
+                <AnimatedDropdown
+                  value={String(fps)}
+                  items={[
+                    { value: '12', label: '12 fps' },
+                    { value: '24', label: '24 fps' },
+                    { value: '30', label: '30 fps' },
+                    { value: '60', label: '60 fps' },
+                  ]}
+                  onSelect={(v) => setFps(Number(v))}
+                />
               </div>
             </div>
           )}

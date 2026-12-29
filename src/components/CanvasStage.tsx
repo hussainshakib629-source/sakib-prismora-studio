@@ -57,6 +57,19 @@ export function CanvasStage() {
   const timeRef = useRef(timeSec);
   const [box, setBox] = useState({ w: 720, h: 450 });
   const [glError, setGlError] = useState<string | null>(null);
+  const popSig = `${project.generator.type}:${project.generator.seed}:${project.name}`;
+  const prevPopRef = useRef(popSig);
+  useEffect(() => {
+    if (prevPopRef.current !== popSig) {
+      prevPopRef.current = popSig;
+      const el = artboardRef.current;
+      if (el) {
+        el.classList.remove('pop');
+        void el.offsetWidth;
+        el.classList.add('pop');
+      }
+    }
+  }, [popSig]);
 
   stateRef.current = project;
   bypassRef.current = effectsBypass;

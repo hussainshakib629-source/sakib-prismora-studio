@@ -4,8 +4,10 @@ import { GENERATOR_MAP } from '../engine/shaders/generators';
 import { triggerDownload } from '../engine/exporter';
 import { useStudioStore } from '../store/useStudioStore';
 import type { BlendMode, ParamDef } from '../types';
+import { AnimatedDropdown, SlidingTabs } from './AnimatedDropdown';
 
 const BLEND_MODES: BlendMode[] = ['normal', 'screen', 'add', 'multiply', 'overlay', 'softlight'];
+const BLEND_ITEMS = BLEND_MODES.map((m) => ({ value: m, label: m.charAt(0).toUpperCase() + m.slice(1) }));
 const ASPECTS: Array<[string, number, number]> = [
   ['16:9 (2560×1440)', 2560, 1440],
   ['16:10 (2560×1600)', 2560, 1600],
@@ -14,6 +16,10 @@ const ASPECTS: Array<[string, number, number]> = [
   ['9:16 (1440×2560)', 1440, 2560],
   ['Ultrawide (3440×1440)', 3440, 1440],
 ];
+
+const pctStyle = (val: number, min: number, max: number) => ({
+  ['--p' as string]: `${Math.max(0, Math.min(100, ((val - min) / Math.max(1e-6, max - min)) * 100))}%`,
+});
 
 function ParamControl({
   def,
@@ -29,9 +35,12 @@ function ParamControl({
   const v = value ?? def.default;
   if (def.type === 'bool') {
     return (
-      <label className="toggle-line">
+      <label className="sw-row">
         <span>{def.label}</span>
-        <input type="checkbox" checked={Boolean(v)} onChange={(e) => (onCommit ? onCommit(e.target.checked) : onChange(e.target.checked))} />
+        <span className="sw">
+          <input type="checkbox" checked={Boolean(v)} onChange={(e) => (onCommit ? onCommit(e.target.checked) : onChange(e.target.checked))} />
+          <i />
+        </span>
       </label>
     );
   }
@@ -39,17 +48,11 @@ function ParamControl({
     return (
       <div className="ctrl-row">
         <div className="ctrl-head"><span>{def.label}</span></div>
-        <div className="seg">
-          {def.options.map((opt) => (
-            <button
-              key={opt.value}
-              className={v === opt.value ? 'active' : ''}
-              onClick={() => (onCommit ? onCommit(opt.value) : onChange(opt.value))}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        <SlidingTabs
+          options={def.options.map((opt) => ({ value: opt.value, label: opt.label }))}
+          value={String(v)}
+          onChange={(val) => (onCommit ? onCommit(val) : onChange(val))}
+        />
       </div>
     );
   }
@@ -90,6 +93,7 @@ function ParamControl({
   const min = def.min ?? 0;
   const max = def.max ?? 1;
   const step = def.step ?? 0.01;
+  const defNum = Number(def.default) || 0;
   return (
     <div className="ctrl-row">
       <div className="ctrl-head">
@@ -113,12 +117,16 @@ function ParamControl({
       </div>
       <input
         type="range"
+        className="rng"
+        style={pctStyle(num, min, max)}
         min={min}
         max={max}
         step={step}
         value={num}
+        title="Double-click to reset"
         onChange={(e) => onChange(Number(e.target.value))}
         onPointerUp={(e) => onCommit?.(Number((e.target as HTMLInputElement).value))}
+        onDoubleClick={() => (onCommit ? onCommit(defNum) : onChange(defNum))}
       />
     </div>
   );
@@ -282,10 +290,11 @@ export function InspectorPanel() {
             </div>
           ))}
           <div className="grid-2">
-            <div className="seg">
-              <button className={project.colors.interpolation === 'oklab' ? 'active' : ''} onClick={() => setColorMeta({ interpolation: 'oklab' })}>OKLab</button>
-              <button className={project.colors.interpolation === 'linear' ? 'active' : ''} onClick={() => setColorMeta({ interpolation: 'linear' })}>Linear</button>
-            </div>
+            <SlidingTabs
+              options={[{ value: 'oklab', label: 'OKLab' }, { value: 'linear', label: 'Linear' }]}
+              value={project.colors.interpolation}
+              onChange={(val) => setColorMeta({ interpolation: val as 'oklab' | 'linear' })}
+            />
             <button onClick={addStop} disabled={project.colors.stops.length >= 12}>
               <Plus size={12} /> Add Stop
             </button>
@@ -300,23 +309,17 @@ export function InspectorPanel() {
           <span className="sec-tag">{project.effects.length}</span>
         </summary>
         <div className="insp-body">
-          <div style={{ display: 'flex', gap: 5 }}>
-            <select
-              id="insp-add-fx"
-              style={{ flex: 1 }}
-              defaultValue=""
-              onChange={(e) => {
-                if (e.target.value) {
-                  addEffect(e.target.value);
-                  e.target.value = '';
-                }
-              }}
-            >
-              <option value="" disabled>+ Add effect pass...</option>
-              {EFFECTS.map((ef) => (
-                <option key={ef.id} value={ef.id}>{ef.name} ({ef.category})</option>
-              ))}
-            </select>
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <AnimatedDropdown
+                id="insp-add-fx"
+                resetOnSelect
+                value=""
+                placeholder="+ Add effect pass..."
+                items={EFFECTS.map((ef) => ({ value: ef.id, label: ef.name, sub: ef.category }))}
+                onSelect={(id) => addEffect(id)}
+              />
+            </div>
             {project.effects.length > 0 && (
               <button className="ghost danger" onClick={clearEffects} style={{ fontSize: 11 }}>Clear</button>
             )}
@@ -372,23 +375,24 @@ export function InspectorPanel() {
                         </div>
                         <input
                           type="range"
+                          className="rng"
+                          style={pctStyle(inst.mix, 0, 1)}
                           min={0}
                           max={1}
                           step={0.01}
                           value={inst.mix}
+                          title="Double-click to reset"
                           onChange={(e) => updateEffect(inst.uid, { mix: Number(e.target.value) })}
+                          onDoubleClick={() => updateEffect(inst.uid, { mix: 1 }, true)}
                         />
                       </div>
                       <div className="ctrl-row">
                         <div className="ctrl-head"><span>Blend Mode</span></div>
-                        <select
+                        <AnimatedDropdown
                           value={inst.blend}
-                          onChange={(e) => updateEffect(inst.uid, { blend: e.target.value as BlendMode }, true)}
-                        >
-                          {BLEND_MODES.map((m) => (
-                            <option key={m} value={m}>{m.charAt(0).toUpperCase() + m.slice(1)}</option>
-                          ))}
-                        </select>
+                          items={BLEND_ITEMS}
+                          onSelect={(val) => updateEffect(inst.uid, { blend: val as BlendMode }, true)}
+                        />
                       </div>
                     </div>
                   )}
@@ -416,23 +420,25 @@ export function InspectorPanel() {
           </div>
           <div className="ctrl-row">
             <div className="ctrl-head"><span>Speed</span><input type="number" className="sp-num" step={0.05} min={0.1} max={3} value={project.animation.speed} onChange={(e) => setAnimation({ speed: Number(e.target.value) })} /></div>
-            <input type="range" min={0.1} max={3} step={0.05} value={project.animation.speed} onChange={(e) => setAnimation({ speed: Number(e.target.value) })} />
+            <input type="range" className="rng" style={pctStyle(project.animation.speed, 0.1, 3)} min={0.1} max={3} step={0.05} value={project.animation.speed} title="Double-click to reset" onChange={(e) => setAnimation({ speed: Number(e.target.value) })} onDoubleClick={() => setAnimation({ speed: 1 })} />
           </div>
           <div className="ctrl-row">
             <div className="ctrl-head"><span>Intensity</span><input type="number" className="sp-num" step={0.02} min={0} max={1.5} value={project.animation.intensity} onChange={(e) => setAnimation({ intensity: Number(e.target.value) })} /></div>
-            <input type="range" min={0} max={1.5} step={0.02} value={project.animation.intensity} onChange={(e) => setAnimation({ intensity: Number(e.target.value) })} />
+            <input type="range" className="rng" style={pctStyle(project.animation.intensity, 0, 1.5)} min={0} max={1.5} step={0.02} value={project.animation.intensity} title="Double-click to reset" onChange={(e) => setAnimation({ intensity: Number(e.target.value) })} onDoubleClick={() => setAnimation({ intensity: 0.65 })} />
           </div>
           <div className="ctrl-row">
             <div className="ctrl-head"><span>Loop Duration (s)</span><input type="number" className="sp-num" step={0.5} min={2} max={16} value={project.animation.duration} onChange={(e) => setAnimation({ duration: Number(e.target.value) })} /></div>
-            <input type="range" min={2} max={16} step={0.5} value={project.animation.duration} onChange={(e) => setAnimation({ duration: Number(e.target.value) })} />
+            <input type="range" className="rng" style={pctStyle(project.animation.duration, 2, 16)} min={2} max={16} step={0.5} value={project.animation.duration} title="Double-click to reset" onChange={(e) => setAnimation({ duration: Number(e.target.value) })} onDoubleClick={() => setAnimation({ duration: 8 })} />
           </div>
-          <div className="seg">
-            {(['linear', 'ease', 'pingpong'] as const).map((ea) => (
-              <button key={ea} className={project.animation.easing === ea ? 'active' : ''} onClick={() => setAnimation({ easing: ea })}>
-                {ea === 'pingpong' ? 'Ping-pong' : ea.charAt(0).toUpperCase() + ea.slice(1)}
-              </button>
-            ))}
-          </div>
+          <SlidingTabs
+            options={[
+              { value: 'linear', label: 'Linear' },
+              { value: 'ease', label: 'Ease' },
+              { value: 'pingpong', label: 'Ping-pong' },
+            ]}
+            value={project.animation.easing}
+            onChange={(ea) => setAnimation({ easing: ea as 'linear' | 'ease' | 'pingpong' })}
+          />
         </div>
       </details>
 
@@ -442,11 +448,11 @@ export function InspectorPanel() {
         <div className="insp-body">
           <div className="ctrl-row">
             <div className="ctrl-head"><span>Scale</span><input type="number" className="sp-num" step={0.02} min={0.3} max={2.5} value={project.transform.scale} onChange={(e) => setTransform({ scale: Number(e.target.value) })} /></div>
-            <input type="range" min={0.3} max={2.5} step={0.02} value={project.transform.scale} onChange={(e) => setTransform({ scale: Number(e.target.value) })} />
+            <input type="range" className="rng" style={pctStyle(project.transform.scale, 0.3, 2.5)} min={0.3} max={2.5} step={0.02} value={project.transform.scale} title="Double-click to reset" onChange={(e) => setTransform({ scale: Number(e.target.value) })} onDoubleClick={() => setTransform({ scale: 1 })} />
           </div>
           <div className="ctrl-row">
             <div className="ctrl-head"><span>Rotation (°)</span><input type="number" className="sp-num" step={1} min={-180} max={180} value={project.transform.rotation} onChange={(e) => setTransform({ rotation: Number(e.target.value) })} /></div>
-            <input type="range" min={-180} max={180} step={1} value={project.transform.rotation} onChange={(e) => setTransform({ rotation: Number(e.target.value) })} />
+            <input type="range" className="rng" style={pctStyle(project.transform.rotation, -180, 180)} min={-180} max={180} step={1} value={project.transform.rotation} title="Double-click to reset" onChange={(e) => setTransform({ rotation: Number(e.target.value) })} onDoubleClick={() => setTransform({ rotation: 0 })} />
           </div>
           <div className="grid-2">
             <div className="ctrl-row">
@@ -465,20 +471,15 @@ export function InspectorPanel() {
       <details className="insp-sec">
         <summary><span>Canvas</span><span className="sec-tag">{project.canvas.width}×{project.canvas.height}</span></summary>
         <div className="insp-body">
-          <select
+          <AnimatedDropdown
             value={`${project.canvas.width}x${project.canvas.height}`}
-            onChange={(e) => {
-              const [w, h] = e.target.value.split('x').map(Number);
+            items={ASPECTS.map(([lbl, w, h]) => ({ value: `${w}x${h}`, label: lbl }))}
+            placeholder={`Custom (${project.canvas.width}×${project.canvas.height})`}
+            onSelect={(val) => {
+              const [w, h] = val.split('x').map(Number);
               if (w && h) setCanvas({ width: w, height: h });
             }}
-          >
-            {ASPECTS.map(([lbl, w, h]) => (
-              <option key={lbl} value={`${w}x${h}`}>{lbl}</option>
-            ))}
-            <option value={`${project.canvas.width}x${project.canvas.height}`}>
-              Custom ({project.canvas.width}×{project.canvas.height})
-            </option>
-          </select>
+          />
           <div className="grid-2">
             <div className="ctrl-row">
               <div className="ctrl-head"><span>Width</span></div>
@@ -489,9 +490,12 @@ export function InspectorPanel() {
               <input type="number" className="sp-num" style={{ width: '100%' }} min={256} max={8192} value={project.canvas.height} onChange={(e) => setCanvas({ height: Math.max(256, Math.min(8192, Number(e.target.value) || 1600)) })} />
             </div>
           </div>
-          <label className="toggle-line">
+          <label className="sw-row">
             <span>Transparent background</span>
-            <input type="checkbox" checked={project.canvas.transparent} onChange={(e) => setCanvas({ transparent: e.target.checked })} />
+            <span className="sw">
+              <input type="checkbox" checked={project.canvas.transparent} onChange={(e) => setCanvas({ transparent: e.target.checked })} />
+              <i />
+            </span>
           </label>
         </div>
       </details>
