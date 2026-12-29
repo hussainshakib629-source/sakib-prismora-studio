@@ -1,0 +1,77 @@
+import { Command } from 'cmdk';
+import { PRESETS } from '../data/presets';
+import { EFFECT_PRESETS, EFFECTS } from '../engine/shaders/effects';
+import { GENERATORS } from '../engine/shaders/generators';
+import { useStudioStore } from '../store/useStudioStore';
+
+export function CommandMenu() {
+  const {
+    cmdOpen,
+    setCmdOpen,
+    setGenerator,
+    applyPreset,
+    applyEffectPreset,
+    addEffect,
+    surpriseMe,
+    setExportOpen,
+    toggleTheme,
+    resetProject,
+  } = useStudioStore();
+
+  const run = (fn: () => void) => () => {
+    fn();
+    setCmdOpen(false);
+  };
+
+  return (
+    <Command.Dialog open={cmdOpen} onOpenChange={setCmdOpen} label="Command Menu">
+      <Command.Input placeholder="Search generators, effects, presets, actions..." />
+      <Command.List>
+        <Command.Empty>No matching commands.</Command.Empty>
+
+        <Command.Group heading="Actions">
+          <Command.Item onSelect={run(surpriseMe)}>Surprise me (Randomize) <span className="kbd">R</span></Command.Item>
+          <Command.Item onSelect={run(() => setExportOpen(true))}>Export artwork / video</Command.Item>
+          <Command.Item onSelect={run(toggleTheme)}>Toggle Light / Dark theme</Command.Item>
+          <Command.Item onSelect={run(resetProject)}>Reset project</Command.Item>
+        </Command.Group>
+
+        <Command.Group heading="Generators">
+          {GENERATORS.map((g) => (
+            <Command.Item key={g.id} value={`generator ${g.name} ${g.category}`} onSelect={run(() => setGenerator(g.id))}>
+              <span>{g.name}</span>
+              <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{g.category}</span>
+            </Command.Item>
+          ))}
+        </Command.Group>
+
+        <Command.Group heading="Effect Presets">
+          {EFFECT_PRESETS.map((ep) => (
+            <Command.Item key={ep.id} value={`effect preset ${ep.name}`} onSelect={run(() => applyEffectPreset(ep))}>
+              <span>{ep.name}</span>
+              <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>Preset</span>
+            </Command.Item>
+          ))}
+        </Command.Group>
+
+        <Command.Group heading="Effects">
+          {EFFECTS.map((ef) => (
+            <Command.Item key={ef.id} value={`effect ${ef.name} ${ef.category}`} onSelect={run(() => addEffect(ef.id))}>
+              <span>+ {ef.name}</span>
+              <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{ef.category}</span>
+            </Command.Item>
+          ))}
+        </Command.Group>
+
+        <Command.Group heading="Gallery Presets">
+          {PRESETS.map((p) => (
+            <Command.Item key={p.id} value={`preset ${p.name} ${p.collection}`} onSelect={run(() => applyPreset(p))}>
+              <span>{p.name}</span>
+              <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{p.collection}</span>
+            </Command.Item>
+          ))}
+        </Command.Group>
+      </Command.List>
+    </Command.Dialog>
+  );
+}
