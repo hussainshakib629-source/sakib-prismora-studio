@@ -24,6 +24,7 @@ export function AnimatedDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const [flipUp, setFlipUp] = useState(false);
+  const [popPos, setPopPos] = useState<React.CSSProperties>({});
   const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -42,11 +43,17 @@ export function AnimatedDropdown({
         setQuery('');
       }
     };
+    const onScrollOrResize = () => {
+      setOpen(false);
+      setQuery('');
+    };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onEsc);
+    window.addEventListener('resize', onScrollOrResize);
     return () => {
       document.removeEventListener('mousedown', onDoc);
       document.removeEventListener('keydown', onEsc);
+      window.removeEventListener('resize', onScrollOrResize);
     };
   }, [open]);
 
@@ -54,7 +61,15 @@ export function AnimatedDropdown({
     if (!open && btnRef.current) {
       const r = btnRef.current.getBoundingClientRect();
       const below = window.innerHeight - r.bottom;
-      setFlipUp(below < 240 && r.top > below);
+      const up = below < 240 && r.top > below;
+      setFlipUp(up);
+      setPopPos({
+        position: 'fixed',
+        left: `${Math.max(8, Math.min(window.innerWidth - Math.max(160, r.width) - 8, r.left))}px`,
+        width: `${Math.max(160, r.width)}px`,
+        right: 'auto',
+        ...(up ? { bottom: `${window.innerHeight - r.top + 5}px`, top: 'auto' } : { top: `${r.bottom + 5}px`, bottom: 'auto' }),
+      });
     }
     setOpen((v) => !v);
     if (open) setQuery('');
@@ -76,7 +91,7 @@ export function AnimatedDropdown({
         <span className="chev" aria-hidden="true" />
       </button>
 
-      <div className={`eddp ${flipUp ? 'up' : ''} ${open ? 'show' : ''}`} role="listbox">
+      <div className={`eddp ${flipUp ? 'up' : ''} ${open ? 'show' : ''}`} style={popPos} role="listbox">
         {items.length > 7 && (
           <input
             type="search"

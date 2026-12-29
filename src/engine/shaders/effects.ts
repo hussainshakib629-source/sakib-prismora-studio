@@ -463,6 +463,82 @@ vec4 effect(vec2 uv) {
   return vec4(b.rgb * v, b.a);
 }`,
   },
+  {
+    id: 'duotone',
+    name: 'Duotone Grade',
+    category: 'Color',
+    description: 'Editorial two-tone shadow-to-highlight color mapping driven by scene palette.',
+    params: [
+      { key: 'contrast', label: 'Contrast', type: 'number', min: 0.6, max: 2.2, step: 0.04, default: 1.25 },
+      { key: 'shift', label: 'Split shift', type: 'number', min: -0.3, max: 0.3, step: 0.01, default: 0.0 },
+    ],
+    glsl: `
+vec4 effect(vec2 uv) {
+  vec4 b = src(uv);
+  float l = clamp((luma(b.rgb) - 0.5) * p_contrast + 0.5 + p_shift, 0.0, 1.0);
+  vec3 c = rampAt(l).rgb;
+  return vec4(c, b.a);
+}`,
+  },
+  {
+    id: 'scanlines',
+    name: 'CRT Scanlines',
+    category: 'Pattern',
+    description: 'Crisp retro broadcast horizontal scanlines with subtle analog flicker.',
+    params: [
+      { key: 'pitch', label: 'Line pitch', type: 'number', min: 2, max: 12, step: 1, default: 4 },
+      { key: 'strength', label: 'Darkness', type: 'number', min: 0.1, max: 0.9, step: 0.02, default: 0.48 },
+    ],
+    glsl: `
+vec4 effect(vec2 uv) {
+  vec4 b = src(uv);
+  float s = 0.5 + 0.5 * sin((uv.y * u_res.y) * (PI / max(p_pitch, 1.5)) + u_phase * TAU * u_motion);
+  return vec4(b.rgb * mix(1.0, 0.35 + 0.65 * s, p_strength), b.a);
+}`,
+  },
+  {
+    id: 'lens-flare',
+    name: 'Anamorphic Flare',
+    category: 'Lighting',
+    description: 'Draggable cinematic horizontal anamorphic streak flare & rainbow ghost halo.',
+    params: [
+      { key: 'center', label: 'Flare center', type: 'point', default: [0.5, 0.46] },
+      { key: 'intensity', label: 'Intensity', type: 'number', min: 0.1, max: 2.0, step: 0.04, default: 0.95 },
+      { key: 'spread', label: 'Streak width', type: 'number', min: 0.2, max: 1.5, step: 0.02, default: 0.85 },
+    ],
+    glsl: `
+vec4 effect(vec2 uv) {
+  vec4 b = src(uv);
+  vec2 d = vec2((uv.x - p_center.x) * u_aspect, uv.y - p_center.y);
+  float streak = exp(-abs(d.y) * 52.0) * exp(-abs(d.x) * (2.6 / max(p_spread, 0.15)));
+  float core = exp(-dot(d, d) * 18.0);
+  float ghost = exp(-abs(length(uv - (1.0 - p_center)) - 0.14) * 32.0) * 0.35;
+  vec3 tint = mix(rampAt(0.85).rgb, vec3(0.75, 0.9, 1.0), 0.5);
+  vec3 col = b.rgb + (tint * streak * 0.9 + vec3(1.0) * core * 0.8 + rampAt(0.6).rgb * ghost) * p_intensity;
+  return vec4(clamp(col, 0.0, 1.0), b.a);
+}`,
+  },
+  {
+    id: 'kaleido-fx',
+    name: 'Mirror Symmetry',
+    category: 'Distortion',
+    description: 'Fold any generator or uploaded photo into a seamless radial kaleidoscope.',
+    params: [
+      { key: 'folds', label: 'Folds', type: 'int', min: 2, max: 12, step: 1, default: 6 },
+      { key: 'spin', label: 'Spin °', type: 'number', min: -180, max: 180, step: 1, default: 0 },
+    ],
+    glsl: `
+vec4 effect(vec2 uv) {
+  vec2 d = vec2((uv.x - 0.5) * u_aspect, uv.y - 0.5);
+  float n = float(max(p_folds, 2));
+  float a = atan(d.y, d.x) + p_spin * PI / 180.0;
+  float r = length(d);
+  float seg = TAU / n;
+  a = abs(mod(a, seg) - seg * 0.5);
+  vec2 q = vec2(cos(a) * r / max(u_aspect, 0.1) + 0.5, sin(a) * r + 0.5);
+  return src(clamp(q, 0.0, 1.0));
+}`,
+  },
 ];
 
 export const EFFECT_MAP: Record<string, EffectDef> = Object.fromEntries(
@@ -492,4 +568,8 @@ export const EFFECT_PRESETS: EffectPreset[] = [
   { id: 'neon-bloom', name: 'Neon Bloom', description: 'Intense glowing bloom with punchy contrast.', stack: [{ type: 'bloom', params: { threshold: 0.32, radius: 26, intensity: 1.15 } }, { type: 'contrast', params: { contrast: 1.32, saturation: 1.35 } }] },
   { id: 'pixel-led', name: 'Pixel LED', description: 'Large glowing LED wall diode matrix.', stack: [{ type: 'pixel', params: { size: 12 } }, { type: 'screen-grid', params: { size: 12, rgb: true, strength: 0.75 } }] },
   { id: 'stipple-ink', name: 'Stipple Ink', description: 'Fine luminance-driven ink dot engraving.', stack: [{ type: 'stipple', params: { size: 1.5, density: 1.15 } }] },
+  { id: 'duotone-poster', name: 'Duotone Poster', description: 'Editorial two-tone color map + micro grain.', stack: [{ type: 'duotone', params: { contrast: 1.32, shift: 0.0 } }, { type: 'grain', params: { amount: 0.07 } }] },
+  { id: 'cinema-flare', name: 'Cinema Flare', description: 'Horizontal anamorphic flare + soft bloom.', stack: [{ type: 'lens-flare', params: { intensity: 0.9, spread: 0.9 } }, { type: 'bloom', mix: 0.55, params: { threshold: 0.42, radius: 20 } }] },
+  { id: 'crt-broadcast', name: 'CRT Broadcast', description: 'Retro horizontal scanlines + RGB aberration.', stack: [{ type: 'scanlines', params: { pitch: 4, strength: 0.5 } }, { type: 'chromatic', params: { amount: 0.008 } }] },
+  { id: 'mirror-kaleido', name: 'Mirror Kaleido', description: 'Radial 6-fold kaleidoscope mirror transform.', stack: [{ type: 'kaleido-fx', params: { folds: 6, spin: 0 } }] },
 ];

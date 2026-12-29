@@ -14,6 +14,10 @@ function makeStops(hexes: string[], coords?: Array<[number, number]>): ColorStop
 
 export const PRESET_COLLECTIONS = [
   'Premium Glass',
+  'Holographic & Foil',
+  'Geometric & Tech',
+  'Cinema & Optical',
+  'Bio & Solar',
   'Burst & Rays',
   'Mesh & Silk',
   'Liquid & Chrome',
@@ -271,6 +275,174 @@ export const PRESETS: PresetDef[] = [
       generator: { type: 'burst', seed: 91, params: { center: [0.5, 0.5], rays: 8, twist: 1.4, sharpness: 1.5, core: 0.85, falloff: 1.0 } },
       colors: { stops: makeStops(['#08120c', '#0e5232', '#79e82c', '#f2ffd1']), interpolation: 'oklab', blend: 'perceptual' },
       effects: [{ uid: 'e1', type: 'dither', enabled: true, mix: 1, blend: 'normal', params: { size: 3, levels: 3, spread: 1.0, mono: false } }],
+    },
+  },
+
+  // Holographic & Foil (+4)
+  {
+    id: 'holo-pearl-foil',
+    name: 'Pearl Hologram',
+    collection: 'Holographic & Foil',
+    project: {
+      generator: { type: 'holographic-foil', seed: 108, params: { wrinkles: 3.4, chroma: 1.25, shine: 1.35 } },
+      colors: { stops: makeStops(['#141026', '#5e4ae3', '#38e8ff', '#ff98e6', '#ffffff']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'bloom', enabled: true, mix: 0.5, blend: 'normal', params: { threshold: 0.52, radius: 18, intensity: 0.6 } }],
+    },
+  },
+  {
+    id: 'oil-pearl-slick',
+    name: 'Oil Interference',
+    collection: 'Holographic & Foil',
+    project: {
+      generator: { type: 'oil-slick', seed: 245, params: { scale: 2.3, bands: 7.0 } },
+      colors: { stops: makeStops(['#05060b', '#0d2b45', '#00f5d4', '#ff4d94']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'grain', enabled: true, mix: 0.75, blend: 'normal', params: { amount: 0.05 } }],
+    },
+  },
+  {
+    id: 'diamond-shards',
+    name: 'Diamond Shards',
+    collection: 'Holographic & Foil',
+    project: {
+      generator: { type: 'crystal-shard', seed: 612, params: { facets: 4.5, spark: 1.25 } },
+      colors: { stops: makeStops(['#060914', '#163d6e', '#3ac6ff', '#d4f5ff']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'chromatic', enabled: true, mix: 0.6, blend: 'normal', params: { amount: 0.01, center: [0.5, 0.5] } }],
+    },
+  },
+  {
+    id: 'obsidian-gold-foil',
+    name: 'Gold Obsidian Foil',
+    collection: 'Holographic & Foil',
+    project: {
+      generator: { type: 'holographic-foil', seed: 777, params: { wrinkles: 4.2, chroma: 0.35, shine: 1.6 } },
+      colors: { stops: makeStops(['#090704', '#4d3210', '#d99a26', '#fff0b3']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'contrast', enabled: true, mix: 1, blend: 'normal', params: { contrast: 1.28, saturation: 1.15, brightness: -0.02 } }],
+    },
+  },
+
+  // Geometric & Tech (+4)
+  {
+    id: 'topo-luxury-gold',
+    name: 'Topo Luxury Gold',
+    collection: 'Geometric & Tech',
+    project: {
+      generator: { type: 'topographic-gold', seed: 303, params: { scale: 2.0, lines: 18, thickness: 0.1 } },
+      colors: { stops: makeStops(['#070709', '#1e1912', '#c89b3c', '#ffedb8']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'grain', enabled: true, mix: 0.7, blend: 'normal', params: { amount: 0.05 } }],
+    },
+  },
+  {
+    id: 'synthwave-grid',
+    name: 'Synth Horizon',
+    collection: 'Geometric & Tech',
+    project: {
+      generator: { type: 'cyber-grid', seed: 808, params: { horizon: 0.48, speed: 9.5 } },
+      colors: { stops: makeStops(['#070217', '#4a0080', '#ff2e97', '#ffb703', '#fff5b8']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'scanlines', enabled: true, mix: 0.38, blend: 'normal', params: { pitch: 4, strength: 0.45 } }, { uid: 'e2', type: 'bloom', enabled: true, mix: 0.65, blend: 'normal', params: { threshold: 0.38, radius: 18, intensity: 0.72 } }],
+    },
+  },
+  {
+    id: 'kaleido-emerald',
+    name: 'Emerald Mandala',
+    collection: 'Geometric & Tech',
+    project: {
+      generator: { type: 'kaleido-prism', seed: 444, params: { folds: 8, zoom: 2.4 } },
+      colors: { stops: makeStops(['#020c0a', '#0a4f44', '#18f2b2', '#d2ffef']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [],
+    },
+  },
+  {
+    id: 'brutalist-clay',
+    name: 'Brutalist Arches',
+    collection: 'Geometric & Tech',
+    project: {
+      generator: { type: 'geometric-arches', seed: 121, params: { count: 5, depth: 0.78 } },
+      colors: { stops: makeStops(['#18110e', '#6e3f2e', '#d68c65', '#f7ebe1']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'grain', enabled: true, mix: 0.8, blend: 'normal', params: { amount: 0.06 } }],
+    },
+  },
+
+  // Cinema & Optical (+4)
+  {
+    id: 'spectral-prism',
+    name: 'Spectral Prism',
+    collection: 'Cinema & Optical',
+    project: {
+      generator: { type: 'prism-beams', seed: 1973, params: { center: [0.4, 0.5], spread: 0.68, beams: 8 } },
+      colors: { stops: makeStops(['#020205', '#4c1d95', '#06b6d4', '#facc15', '#f43f5e']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'bloom', enabled: true, mix: 0.8, blend: 'normal', params: { threshold: 0.35, radius: 24, intensity: 0.85 } }],
+    },
+  },
+  {
+    id: 'golden-bokeh',
+    name: 'City Gold Bokeh',
+    collection: 'Cinema & Optical',
+    project: {
+      generator: { type: 'bokeh-cinema', seed: 606, params: { count: 20, softness: 0.16 } },
+      colors: { stops: makeStops(['#06040a', '#4a1c0a', '#f59e0b', '#fef3c7']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'lens-flare', enabled: true, mix: 0.65, blend: 'normal', params: { center: [0.52, 0.45], intensity: 0.85, spread: 0.9 } }],
+    },
+  },
+  {
+    id: 'duotone-noir',
+    name: 'Duotone Noir',
+    collection: 'Cinema & Optical',
+    project: {
+      generator: { type: 'molten-flow', seed: 912, params: { scale: 2.2, warp: 1.9, ridges: 0.7 } },
+      colors: { stops: makeStops(['#0a0b12', '#1d4ed8', '#fb7185', '#fff1f2']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'duotone', enabled: true, mix: 1, blend: 'normal', params: { contrast: 1.38, shift: 0.02 } }],
+    },
+  },
+  {
+    id: 'thermal-acid',
+    name: 'Thermal Heat',
+    collection: 'Cinema & Optical',
+    project: {
+      generator: { type: 'thermal-heat', seed: 333, params: { scale: 2.1, heat: 1.4 } },
+      colors: { stops: makeStops(['#0a031f', '#86198f', '#f97316', '#fef08a']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'grain', enabled: true, mix: 0.7, blend: 'normal', params: { amount: 0.07 } }],
+    },
+  },
+
+  // Bio & Solar (+4)
+  {
+    id: 'bio-abyss',
+    name: 'Bio Abyss Cells',
+    collection: 'Bio & Solar',
+    project: {
+      generator: { type: 'bioluminescent', seed: 505, params: { scale: 5.5, membrane: 1.25 } },
+      colors: { stops: makeStops(['#020612', '#063b5e', '#00f5d4', '#c9fff6']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'bloom', enabled: true, mix: 0.72, blend: 'normal', params: { threshold: 0.38, radius: 22, intensity: 0.8 } }],
+    },
+  },
+  {
+    id: 'solar-corona-red',
+    name: 'Solar Flare',
+    collection: 'Bio & Solar',
+    project: {
+      generator: { type: 'solar-flare', seed: 707, params: { radius: 0.19, flares: 1.35 } },
+      colors: { stops: makeStops(['#040102', '#7f1d1d', '#ea580c', '#fde047', '#ffffff']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'bloom', enabled: true, mix: 0.85, blend: 'normal', params: { threshold: 0.34, radius: 28, intensity: 0.9 } }],
+    },
+  },
+  {
+    id: 'kaleido-sunset',
+    name: 'Solar Symmetry',
+    collection: 'Bio & Solar',
+    project: {
+      generator: { type: 'solar-flare', seed: 818, params: { radius: 0.16, flares: 1.4 } },
+      colors: { stops: makeStops(['#0b0314', '#9d174d', '#f59e0b', '#fef9c3']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'kaleido-fx', enabled: true, mix: 1, blend: 'normal', params: { folds: 8, spin: 12 } }],
+    },
+  },
+  {
+    id: 'bio-magenta',
+    name: 'Coral Bio Cell',
+    collection: 'Bio & Solar',
+    project: {
+      generator: { type: 'bioluminescent', seed: 959, params: { scale: 4.2, membrane: 1.1 } },
+      colors: { stops: makeStops(['#10030e', '#6d185d', '#ff5da2', '#ffe4f1']), interpolation: 'oklab', blend: 'perceptual' },
+      effects: [{ uid: 'e1', type: 'soft-glow', enabled: true, mix: 0.65, blend: 'normal', params: { radius: 28, strength: 0.62 } }],
     },
   },
 ];

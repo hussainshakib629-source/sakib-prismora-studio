@@ -89,6 +89,28 @@ export function App() {
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, [setFullscreenFlag]);
 
+  // Global Material Click-In Ripple Burst on every interactive control
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const target = (e.target as HTMLElement | null)?.closest('button, .thumb-card, .gal-card, .fx-item-head, .insp-sec > summary') as HTMLElement | null;
+      if (!target || (target as HTMLButtonElement).disabled) return;
+      const rect = target.getBoundingClientRect();
+      if (rect.width < 8 || rect.height < 8) return;
+      const size = Math.max(rect.width, rect.height) * 1.4;
+      const r = document.createElement('span');
+      r.className = 'click-ripple';
+      r.style.width = `${size}px`;
+      r.style.height = `${size}px`;
+      r.style.left = `${e.clientX - rect.left - size / 2}px`;
+      r.style.top = `${e.clientY - rect.top - size / 2}px`;
+      target.classList.add('ripple-host');
+      target.appendChild(r);
+      window.setTimeout(() => r.remove(), 520);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, []);
+
   // Complete Adobe Photoshop / Illustrator style keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

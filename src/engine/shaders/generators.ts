@@ -587,6 +587,378 @@ vec4 generate(vec2 uv, vec2 p) {
   return texture(u_image, clamp(cuv, 0.0, 1.0));
 }`,
   },
+  // ---- HIGH-DEMAND ADOBE STOCK EXPANSION (+12 NON-SIMILAR GENERATORS) ----
+  {
+    id: 'prism-beams',
+    name: 'Prism Beams',
+    category: 'Light',
+    description: 'Spectral crystal prism dispersing dramatic rainbow light beams across a studio void.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 12,
+    params: [
+      { key: 'center', label: 'Prism center', type: 'point', default: [0.42, 0.5] },
+      { key: 'spread', label: 'Beam fan', type: 'number', min: 0.1, max: 1.4, step: 0.02, default: 0.62 },
+      { key: 'beams', label: 'Rays', type: 'int', min: 3, max: 12, step: 1, default: 7 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec2 c = vec2((p_center.x - 0.5) * u_aspect, p_center.y - 0.5);
+  vec2 d = p - c;
+  vec3 col = rampAt(0.03).rgb * 0.35;
+  float ph = sin(u_phase * TAU) * 0.05 * u_motion;
+  // Incoming crisp white light ray from left
+  if (d.x < 0.0) {
+    float inBeam = exp(-abs(d.y - d.x * 0.25) * 65.0) * smoothstep(-0.9, -0.05, d.x);
+    col += vec3(0.95, 0.97, 1.0) * inBeam * 1.1;
+  }
+  // Dispersed spectral fan rays going right
+  if (d.x > -0.04) {
+    float ang = atan(d.y, max(d.x, 0.001));
+    int n = clamp(p_beams, 3, 12);
+    for (int i = 0; i < 12; i++) {
+      if (i >= n) break;
+      float f = float(i) / float(max(n - 1, 1));
+      float target = (f - 0.5) * p_spread + ph;
+      float ray = exp(-abs(ang - target) * 28.0) * exp(-length(d) * 0.65);
+      vec3 spec = hsv2rgb(vec3(fract(f * 0.82 + 0.02), 0.88, 1.0));
+      col += mix(rampAt(f).rgb, spec, 0.55) * ray * 0.92;
+    }
+  }
+  // Crisp glass triangle silhouette
+  vec2 q = rot2(-0.1 + ph) * (d * 3.8);
+  q.x = abs(q.x);
+  float tri = max(q.y - 0.55, q.x * 0.866 + q.y * 0.5 - 0.55);
+  float edge = exp(-abs(tri) * 28.0);
+  col += vec3(0.88, 0.94, 1.0) * edge * 0.72;
+  if (tri < 0.0) col += rampAt(clamp(0.4 + q.y * 0.5, 0.0, 1.0)).rgb * 0.22;
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'holographic-foil',
+    name: 'Holographic Foil',
+    category: '3D Glass',
+    description: 'Crumpled metallic holographic rainbow foil catching sharp studio specular ridges.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'wrinkles', label: 'Foil scale', type: 'number', min: 1.5, max: 8, step: 0.1, default: 3.6 },
+      { key: 'chroma', label: 'Rainbow shift', type: 'number', min: 0.2, max: 2.0, step: 0.05, default: 1.15 },
+      { key: 'shine', label: 'Specular', type: 'number', min: 0.2, max: 2.0, step: 0.05, default: 1.2 },
+    ],
+    glsl: `
+float foilH(vec2 q) {
+  vec2 lv = loopVec(0.26 * u_motion);
+  float a = fbm(q + lv + seedOffset(2.0) * 0.05);
+  float b = 1.0 - abs(fbm(q * 1.65 - lv * 0.8 + vec2(a * 1.4, -a)));
+  return b * b;
+}
+vec4 generate(vec2 uv, vec2 p) {
+  vec2 q = p * p_wrinkles;
+  float e = 0.018;
+  float hc = foilH(q);
+  vec3 N = normalize(vec3((hc - foilH(q + vec2(e, 0.0))) / e * 0.35, (hc - foilH(q + vec2(0.0, e))) / e * 0.35, 1.0));
+  vec3 L = normalize(vec3(0.45, -0.55, 0.72));
+  float spec = pow(max(dot(reflect(-L, N), vec3(0.0, 0.0, 1.0)), 1e-5), 14.0) * p_shine;
+  float film = fract((N.x * 1.2 + N.y * 0.9 + hc * 0.8) * p_chroma + u_phase * u_motion);
+  vec3 irid = hsv2rgb(vec3(film, 0.68, 0.92));
+  vec3 col = mix(rampAt(clamp(hc * 0.85, 0.0, 1.0)).rgb, irid, 0.58) * (0.48 + 0.65 * max(dot(N, L), 0.0)) + vec3(spec * 0.65);
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'bioluminescent',
+    name: 'Bio Cells',
+    category: 'Flow',
+    description: 'Translucent glowing microscopic bioluminescent Voronoi cells drifting in deep water.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'scale', label: 'Cell density', type: 'number', min: 2.0, max: 12.0, step: 0.2, default: 5.2 },
+      { key: 'membrane', label: 'Membrane glow', type: 'number', min: 0.2, max: 2.0, step: 0.05, default: 1.1 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec2 lv = loopVec(0.28 * u_motion);
+  vec2 q = p * p_scale + vec2(fbm(p * 2.2 + lv) * 0.35);
+  vec2 w = worley(q);
+  float nuc = exp(-w.x * w.x * 11.0);
+  float wall = exp(-w.y * 13.0) * p_membrane;
+  float rim = smoothstep(0.18, 0.0, w.y) * 0.45;
+  float t = clamp(nuc * 0.72 + wall * 0.82 + rim * 0.35, 0.0, 1.0);
+  vec3 col = rampAt(t).rgb * (0.35 + wall * 0.95 + nuc * 0.7);
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'topographic-gold',
+    name: 'Topo Contours',
+    category: 'Geometric',
+    description: 'Crisp luxury topographic elevation contour isolines carved over deep editorial canvas.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'scale', label: 'Terrain scale', type: 'number', min: 0.8, max: 5.0, step: 0.1, default: 2.1 },
+      { key: 'lines', label: 'Contour count', type: 'number', min: 6.0, max: 40.0, step: 1.0, default: 18.0 },
+      { key: 'thickness', label: 'Line width', type: 'number', min: 0.04, max: 0.28, step: 0.01, default: 0.1 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  float h = fbm(p * p_scale + loopVec(0.18 * u_motion) + seedOffset(6.0) * 0.07) * 0.5 + 0.5;
+  float v = h * p_lines;
+  float f = abs(fract(v) - 0.5);
+  float fw = max(fwidth(v) * 1.1, p_thickness);
+  float line = 1.0 - smoothstep(0.0, fw, f);
+  float major = 1.0 - smoothstep(0.0, fw * 1.35, abs(fract(v * 0.25) - 0.5) * 4.0);
+  vec3 bg = mix(rampAt(0.04).rgb * 0.45, rampAt(0.28).rgb * 0.45, h);
+  vec3 ink = rampAt(clamp(0.55 + h * 0.45, 0.0, 1.0)).rgb;
+  return vec4(clamp(mix(bg, ink, max(line * 0.72, major)), 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'cyber-grid',
+    name: 'Synth Horizon',
+    category: 'Geometric',
+    description: 'Retro-futuristic 3D perspective neon wireframe grid running toward a sliced solar disc.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'horizon', label: 'Horizon Y', type: 'number', min: 0.3, max: 0.7, step: 0.01, default: 0.48 },
+      { key: 'speed', label: 'Grid density', type: 'number', min: 4.0, max: 18.0, step: 0.5, default: 9.0 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  float hor = p_horizon;
+  vec3 col = mix(rampAt(0.04).rgb, rampAt(0.32).rgb * 0.7, clamp(uv.y / max(hor, 0.1), 0.0, 1.0));
+  if (uv.y < hor) {
+    // Sliced synth sun
+    vec2 sp = vec2(p.x, uv.y - (hor - 0.11));
+    float sd = length(sp);
+    float glow = exp(-sd * 4.2) * 0.85;
+    col += rampAt(0.75).rgb * glow;
+    if (sd < 0.22) {
+      float cut = uv.y > hor - 0.16 ? step(0.28, fract(uv.y * 28.0 - u_phase * u_motion)) : 1.0;
+      float t = clamp(0.45 + (hor - uv.y) * 2.2, 0.0, 1.0);
+      col = mix(col, rampAt(t).rgb * 1.15, cut);
+    }
+    // Star dots in upper sky
+    float st = hash21(floor(uv * vec2(240.0, 120.0)) + u_seed * 0.2);
+    if (st > 0.995) col += vec3(0.95);
+  } else {
+    float dy = max(uv.y - hor, 0.008);
+    float z = 0.22 / dy;
+    float gx = p.x * z * p_speed * 0.5;
+    float gz = z * 2.2 - u_phase * 2.0 * u_motion;
+    float fx = smoothstep(0.06, 0.0, abs(fract(gx) - 0.5));
+    float fz = smoothstep(0.08, 0.0, abs(fract(gz) - 0.5));
+    float g = max(fx, fz) * clamp(dy * 3.8, 0.0, 1.0);
+    col = mix(rampAt(0.05).rgb, rampAt(0.92).rgb, clamp(g * 0.9 + exp(-dy * 18.0) * 0.65, 0.0, 1.0));
+  }
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'kaleido-prism',
+    name: 'Kaleidoscope',
+    category: 'Geometric',
+    description: 'Symmetrical crystalline mirror mandala fracturing flowing color light into geometric stars.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 12,
+    params: [
+      { key: 'folds', label: 'Symmetry folds', type: 'int', min: 4, max: 14, step: 1, default: 8 },
+      { key: 'zoom', label: 'Fractal zoom', type: 'number', min: 1.0, max: 5.0, step: 0.1, default: 2.3 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  float n = float(max(p_folds, 4));
+  float a = atan(p.y, p.x) + u_phase * TAU * 0.25 * u_motion;
+  float r = length(p);
+  float seg = TAU / n;
+  a = abs(mod(a, seg) - seg * 0.5);
+  vec2 kp = vec2(cos(a), sin(a)) * r * p_zoom;
+  float w1 = sin(kp.x * 3.2 + fbm(kp * 1.4 + seedOffset(3.0) * 0.06) * 2.4);
+  float w2 = cos(kp.y * 3.0 - length(kp) * 2.5 + u_phase * TAU * u_motion);
+  float t = clamp(0.5 + 0.5 * (w1 * w2), 0.0, 1.0);
+  float edge = exp(-abs(w1 - w2) * 5.0) * 0.45;
+  return vec4(clamp(rampAt(t).rgb + rampAt(1.0 - t).rgb * edge, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'thermal-heat',
+    name: 'Thermal Infra',
+    category: 'Painterly',
+    description: 'High-impact infrared thermal heat-map plumes favored by tech, music & science covers.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 12,
+    params: [
+      { key: 'scale', label: 'Plume scale', type: 'number', min: 0.8, max: 4.5, step: 0.1, default: 2.0 },
+      { key: 'heat', label: 'Contrast', type: 'number', min: 0.7, max: 2.4, step: 0.05, default: 1.35 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec2 lv = loopVec(0.32 * u_motion);
+  float n1 = fbm(p * p_scale + lv + seedOffset(9.0) * 0.07);
+  float n2 = fbm(p * p_scale * 1.5 + vec2(n1 * 1.6, -n1 * 1.2) - lv);
+  float blob = exp(-dot(p, p) * 1.15) * 0.55;
+  float temp = clamp((n2 * 0.5 + 0.45 + blob - 0.15) * p_heat, 0.0, 1.0);
+  // Blend ramp with iconic thermal infrared spectrum
+  vec3 ir = mix(vec3(0.05, 0.02, 0.2), vec3(0.65, 0.05, 0.55), smoothstep(0.0, 0.35, temp));
+  ir = mix(ir, vec3(0.98, 0.28, 0.08), smoothstep(0.32, 0.68, temp));
+  ir = mix(ir, vec3(1.0, 0.96, 0.55), smoothstep(0.65, 0.96, temp));
+  vec3 col = mix(rampAt(temp).rgb, ir, 0.62);
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'oil-slick',
+    name: 'Oil Iridescence',
+    category: 'Flow',
+    description: 'Thin-film interference liquid oil ripples shimmering in pearl, teal, gold & magenta.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'scale', label: 'Swirl scale', type: 'number', min: 1.0, max: 5.0, step: 0.1, default: 2.4 },
+      { key: 'bands', label: 'Interference', type: 'number', min: 2.0, max: 14.0, step: 0.2, default: 6.5 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec2 lv = loopVec(0.3 * u_motion);
+  vec2 q = p * p_scale;
+  vec2 w = vec2(fbm(q + lv), fbm(q + vec2(3.7, -2.1) - lv));
+  float f = fbm(q + w * 2.1 + seedOffset(7.0) * 0.05);
+  float thick = f * p_bands + u_phase * u_motion * 2.0;
+  vec3 film = 0.5 + 0.5 * cos(thick + vec3(0.0, 2.094, 4.188));
+  vec3 col = mix(rampAt(clamp(f * 0.5 + 0.5, 0.0, 1.0)).rgb * 0.45, film, 0.72);
+  return vec4(clamp(col * (0.65 + 0.55 * abs(f)), 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'bokeh-cinema',
+    name: 'Cinema Bokeh',
+    category: 'Light',
+    description: 'Soft overlapping out-of-focus cinematic city bokeh orbs with crisp edge rings.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'count', label: 'Bokeh orbs', type: 'int', min: 8, max: 28, step: 1, default: 18 },
+      { key: 'softness', label: 'Focus blur', type: 'number', min: 0.04, max: 0.45, step: 0.01, default: 0.14 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec3 col = rampAt(0.03).rgb * 0.45;
+  int n = clamp(p_count, 8, 28);
+  float ph = u_phase * TAU * u_motion;
+  for (int i = 0; i < 28; i++) {
+    if (i >= n) break;
+    float fi = float(i);
+    vec2 h = hash22(vec2(fi * 3.17 + u_seed * 0.13, fi * 7.11 - u_seed * 0.19));
+    vec2 c = (h - 0.5) * vec2(u_aspect * 1.15, 1.08);
+    c += vec2(sin(ph + fi * 1.2), cos(ph + fi * 0.9)) * 0.04;
+    float r = 0.06 + 0.14 * hash11(fi + u_seed * 0.37);
+    float d = length(p - c) / max(r, 0.02);
+    if (d < 1.35) {
+      float body = 1.0 - smoothstep(1.0 - p_softness, 1.0 + p_softness * 0.6, d);
+      float rim = exp(-abs(d - 0.92) * 18.0) * 0.55;
+      vec3 bc = rampAt(clamp(h.x * 0.78 + 0.18, 0.0, 1.0)).rgb;
+      col += bc * (body * 0.24 + rim * 0.32);
+    }
+  }
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'solar-flare',
+    name: 'Solar Corona',
+    category: 'Cosmic',
+    description: 'Blazing radial solar plasma corona erupting with magnetic filaments into deep space.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'radius', label: 'Star radius', type: 'number', min: 0.08, max: 0.38, step: 0.01, default: 0.18 },
+      { key: 'flares', label: 'Flame power', type: 'number', min: 0.4, max: 2.2, step: 0.05, default: 1.25 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  float r = length(p);
+  float a = atan(p.y, p.x);
+  vec2 lv = loopVec(0.35 * u_motion);
+  float n = fbm(vec2(cos(a) * 2.4, sin(a) * 2.4) + lv + r * 2.5);
+  float streak = pow(max(1e-5, 0.5 + 0.5 * fbm(vec2(cos(a) * 7.0, sin(a) * 7.0) - lv * 0.6)), 2.2);
+  float d = max(r - p_radius, 0.0);
+  float corona = exp(-d * (6.2 / max(p_flares, 0.2))) * (0.65 + n * 0.45 + streak * 0.75);
+  float core = smoothstep(p_radius + 0.015, p_radius - 0.03, r);
+  float t = clamp(core * 0.95 + corona * 0.92, 0.0, 1.0);
+  vec3 col = rampAt(t).rgb * (0.85 + core * 0.45);
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'geometric-arches',
+    name: 'Brutalist Arches',
+    category: 'Geometric',
+    description: 'Minimalist layered architectural arches bathed in directional warm studio sunlight.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'count', label: 'Arch count', type: 'int', min: 2, max: 7, step: 1, default: 5 },
+      { key: 'depth', label: 'Depth contrast', type: 'number', min: 0.2, max: 1.2, step: 0.02, default: 0.72 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec3 col = rampAt(clamp(0.18 + (1.0 - uv.y) * 0.72, 0.0, 1.0)).rgb;
+  int n = clamp(p_count, 2, 7);
+  for (int i = 0; i < 7; i++) {
+    if (i >= n) break;
+    float f = float(i) / float(n);
+    float w = 0.78 - f * 0.1;
+    float h = 0.34 - f * 0.04;
+    vec2 q = p - vec2(sin(u_phase * TAU * u_motion + float(i)) * 0.015, 0.08 + f * 0.03);
+    float arch = min(length(vec2(q.x, min(q.y + 0.08, 0.0))) - w * 0.48, max(abs(q.x) - w * 0.48, -(q.y + h)));
+    // Solid framed arch cutout with soft directional bevel
+    float mask = smoothstep(0.008, -0.004, -arch);
+    float sh = smoothstep(0.08, 0.0, arch) * (1.0 - mask) * 0.35 * p_depth;
+    col *= 1.0 - sh;
+    vec3 wall = rampAt(clamp(0.88 - f * 0.72 + (p.x * 0.18), 0.0, 1.0)).rgb;
+    col = mix(col, wall, mask);
+  }
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
+  {
+    id: 'crystal-shard',
+    name: 'Crystal Shards',
+    category: '3D Glass',
+    description: 'Faceted diamond-cut Voronoi glass shards catching sharp chromatic edge glints.',
+    colorMode: 'ramp',
+    minStops: 2,
+    maxStops: 10,
+    params: [
+      { key: 'facets', label: 'Facet size', type: 'number', min: 2.0, max: 11.0, step: 0.2, default: 4.8 },
+      { key: 'spark', label: 'Edge glint', type: 'number', min: 0.2, max: 2.0, step: 0.05, default: 1.1 },
+    ],
+    glsl: `
+vec4 generate(vec2 uv, vec2 p) {
+  vec2 q = rot2(0.18 + sin(u_phase * TAU * u_motion) * 0.04) * (p * p_facets);
+  vec2 w = worley(q);
+  float facetId = floor(w.x * 5.0) / 5.0;
+  vec3 base = rampAt(clamp(facetId * 0.65 + (1.0 - uv.y) * 0.42, 0.0, 1.0)).rgb;
+  float edge = exp(-w.y * 24.0) * p_spark;
+  float glint = pow(max(1e-5, 1.0 - w.x), 3.0) * 0.38;
+  vec3 col = base * (0.72 + glint) + vec3(0.9, 0.96, 1.0) * edge * 0.75;
+  return vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+  },
 ];
 
 export const GENERATOR_MAP: Record<string, GeneratorDef> = Object.fromEntries(

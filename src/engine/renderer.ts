@@ -402,7 +402,8 @@ void main() {
     state: ProjectState,
     gen: GeneratorDef,
     fxMap: Record<string, EffectDef>,
-    timeSec: number
+    timeSec: number,
+    tile?: { x: number; y: number; w: number; h: number; fullW?: number; fullH?: number }
   ) {
     if (this.contextLost) return;
     const gl = this.gl;
@@ -454,7 +455,9 @@ void main() {
 
     if (genProg) {
       gl.useProgram(genProg.prog);
-      this.u2f(genProg, 'u_res', w, h);
+      this.u2f(genProg, 'u_tileOffset', tile ? tile.x : 0, tile ? tile.y : 0);
+      this.u2f(genProg, 'u_tileScale', tile ? tile.w : 1, tile ? tile.h : 1);
+      this.u2f(genProg, 'u_res', tile?.fullW ?? w, tile?.fullH ?? h);
       this.u1f(genProg, 'u_aspect', aspect);
       this.u1f(genProg, 'u_time', timeSec);
       this.u1f(genProg, 'u_phase', phase);
@@ -514,6 +517,8 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, nxt.fbo);
       gl.viewport(0, 0, w, h);
       gl.useProgram(fxProg.prog);
+      this.u2f(fxProg, 'u_tileOffset', 0, 0);
+      this.u2f(fxProg, 'u_tileScale', 1, 1);
       this.bindTex(fxProg, 'u_src', 0, cur.tex);
       this.bindTex(fxProg, 'u_ramp', 1, this.rampTex);
       this.bindTex(fxProg, 'u_glyph', 2, this.glyphTex);
@@ -540,6 +545,8 @@ void main() {
     gl.viewport(0, 0, w, h);
     if (blit) {
       gl.useProgram(blit.prog);
+      this.u2f(blit, 'u_tileOffset', 0, 0);
+      this.u2f(blit, 'u_tileScale', 1, 1);
       gl.bindTexture(gl.TEXTURE_2D, cur.tex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       this.bindTex(blit, 'u_tex', 0, cur.tex);

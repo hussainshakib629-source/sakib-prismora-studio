@@ -37,6 +37,7 @@ export type GeneratorCategory =
   | 'Mesh'
   | 'Light'
   | 'Flow'
+  | 'Geometric'
   | 'Painterly'
   | 'Cosmic'
   | 'Noise'

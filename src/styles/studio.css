@@ -1091,3 +1091,82 @@ details.insp-sec:not([open]) > summary::after { transform: rotate(0deg); }
   }
   .aur i { animation: none !important; }
 }
+
+/* ==========================================================================
+   EXTRA TACTILE FX: Click-In Ripple, Staggered Dropdowns, Sheen & Toggle Glow
+   ========================================================================== */
+.ripple-host { position: relative; overflow: hidden; }
+.click-ripple {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(0, 229, 255, 0.42), rgba(123, 44, 255, 0.24) 55%, transparent 72%);
+  transform: scale(0);
+  opacity: 0.9;
+  animation: clickRipple 0.5s var(--ease) forwards;
+  z-index: 3;
+}
+:root:not(.dark) .click-ripple {
+  background: radial-gradient(circle, rgba(123, 44, 255, 0.28), rgba(0, 180, 255, 0.16) 55%, transparent 72%);
+}
+@keyframes clickRipple {
+  0% { transform: scale(0); opacity: 0.95; }
+  100% { transform: scale(1.15); opacity: 0; }
+}
+
+/* Staggered animated dropdown option entrance */
+.eddp.show .edd-opt {
+  animation: ddOptIn 0.22s var(--ease) both;
+}
+.eddp.show .edd-opt:nth-child(2) { animation-delay: 0.015s; }
+.eddp.show .edd-opt:nth-child(3) { animation-delay: 0.03s; }
+.eddp.show .edd-opt:nth-child(4) { animation-delay: 0.045s; }
+.eddp.show .edd-opt:nth-child(5) { animation-delay: 0.06s; }
+.eddp.show .edd-opt:nth-child(6) { animation-delay: 0.075s; }
+.eddp.show .edd-opt:nth-child(7) { animation-delay: 0.09s; }
+.eddp.show .edd-opt:nth-child(8) { animation-delay: 0.105s; }
+@keyframes ddOptIn {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Elastic spring toggle switch knob + active glow halo */
+.sw i::after { transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), width 0.18s; }
+.sw input:active + i::after { width: 18px; }
+.sw input:checked + i { box-shadow: 0 0 12px rgba(0, 212, 255, 0.45); }
+
+/* Primary Export CTA metallic hover sheen */
+button.primary { position: relative; overflow: hidden; }
+button.primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.35) 50%, transparent 75%);
+  transform: translateX(-120%);
+  transition: transform 0.55s var(--ease);
+  pointer-events: none;
+}
+button.primary:hover:not(:disabled)::after { transform: translateX(120%); }
+
+/* Export format card active border glow & subtle scale */
+.fmt-card.active {
+  background: linear-gradient(135deg, rgba(123, 44, 255, 0.24), rgba(0, 212, 255, 0.16));
+  border-color: rgba(0, 212, 255, 0.65);
+  box-shadow: 0 4px 16px rgba(123, 44, 255, 0.22);
+}
+
+/* Smooth icon click-in bounce on rail & active toolbar buttons */
+.rail-btn.active .rail-ic,
+.stage-bar button.active svg,
+.mob-bottom-nav button.active svg {
+  animation: iconClickIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes iconClickIn {
+  0% { transform: scale(0.75) rotate(-8deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* Keep animated dropdowns unclipped above sibling controls in modals */
+.modal-body .edd.open { z-index: 95; }
+.modal-body .ctrl-row { position: relative; }
+

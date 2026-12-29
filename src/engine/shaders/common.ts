@@ -3,9 +3,13 @@
 export const FULLSCREEN_VERT = `#version 300 es
 in vec2 a_pos;
 out vec2 v_uv;
+uniform vec2 u_tileOffset;
+uniform vec2 u_tileScale;
 void main() {
-  // v_uv is artboard space: (0,0) top-left, (1,1) bottom-right.
-  v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+  // v_uv is artboard space: (0,0) top-left, (1,1) bottom-right (supports tiled 100 MP export!).
+  vec2 base = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+  vec2 sc = (u_tileScale.x > 0.0 && u_tileScale.y > 0.0) ? u_tileScale : vec2(1.0);
+  v_uv = u_tileOffset + base * sc;
   gl_Position = vec4(a_pos, 0.0, 1.0);
 }
 `;
