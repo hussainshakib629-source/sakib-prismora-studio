@@ -6,6 +6,8 @@ import type {
   ColorStop,
   EffectInstance,
   EffectPreset,
+  MobileTab,
+  OrientationMode,
   PresetDef,
   ProjectState,
   RouteView,
@@ -17,9 +19,22 @@ import { PRESETS } from '../data/presets';
 
 const PROJECT_KEY = 'prismora.project.v1';
 const THEME_KEY = 'prismora.theme';
+const MAX_HISTORY = 40;
 
 let _uid = 1;
 const nextUid = () => `fx_${Date.now().toString(36)}_${_uid++}`;
+
+function cloneProject(p: ProjectState): ProjectState {
+  return {
+    ...p,
+    generator: { ...p.generator, params: { ...p.generator.params } },
+    colors: { ...p.colors, stops: p.colors.stops.map((s) => ({ ...s })) },
+    effects: p.effects.map((e) => ({ ...e, params: { ...e.params } })),
+    animation: { ...p.animation },
+    transform: { ...p.transform },
+    canvas: { ...p.canvas },
+  };
+}
 
 function defaultParamsForGenerator(id: string): Record<string, number | string | boolean | [number, number]> {
   const g = GENERATOR_MAP[id];
@@ -112,41 +127,66 @@ function persist(project: ProjectState) {
   } catch {}
 }
 
+let toastTimer: number | undefined;
+
 interface StudioStore {
   project: ProjectState;
+  past: ProjectState[];
+  future: ProjectState[];
   route: RouteView;
+  mobileTab: MobileTab;
   theme: 'dark' | 'light';
   zoom: number;
   showHandles: boolean;
+  showChecker: boolean;
+  effectsBypass: boolean;
+  focusMode: boolean;
+  orientationMode: OrientationMode;
+  isFullscreen: boolean;
   expandedEffectUid: string | null;
   cmdOpen: boolean;
   exportOpen: boolean;
+  shortcutsOpen: boolean;
+  toastMsg: string;
   timeSec: number;
 
   setRoute: (r: RouteView) => void;
+  setMobileTab: (tab: MobileTab) => void;
   toggleTheme: () => void;
   setZoom: (z: number) => void;
   toggleHandles: () => void;
+  toggleChecker: () => void;
+  toggleEffectsBypass: () => void;
+  toggleFocusMode: () => void;
+  cycleOrientation: () => void;
+  toggleFullscreen: () => void;
+  setFullscreenFlag: (v: boolean) => void;
   setExpandedEffect: (uid: string | null) => void;
   setCmdOpen: (open: boolean) => void;
   setExportOpen: (open: boolean) => void;
+  setShortcutsOpen: (open: boolean) => void;
+  showToast: (msg: string, ms?: number) => void;
   setTimeSec: (t: number) => void;
+
+  undo: () => void;
+  redo: () => void;
+  pushHistory: () => void;
 
   setName: (name: string) => void;
   setGenerator: (id: string) => void;
-  setGenParam: (key: string, val: number | string | boolean | [number, number]) => void;
+  setGenParam: (key: string, val: number | string | boolean | [number, number], record?: boolean) => void;
   reseed: () => void;
   setImageUrl: (url: string | null) => void;
 
-  updateStop: (id: string, patch: Partial<ColorStop>) => void;
+  updateStop: (id: string, patch: Partial<ColorStop>, record?: boolean) => void;
   addStop: () => void;
   removeStop: (id: string) => void;
   setColorMeta: (patch: Partial<ProjectState['colors']>) => void;
 
   addEffect: (type: string) => void;
   applyEffectPreset: (preset: EffectPreset) => void;
-  updateEffect: (uid: string, patch: Partial<EffectInstance>) => void;
-  updateEffectParam: (uid: string, key: string, val: number | string | boolean | [number, number]) => void;
+  updateEffect: (uid: string, patch: Partial<EffectInstance>, record?: boolean) => void;
+  updateEffectParam: (uid: string, key: string, val: number | string | boolean | [number, number], record?: boolean) => void;
   removeEffect: (uid: string) => void;
   duplicateEffect: (uid: string) => void;
   moveEffect: (uid: string, dir: -1 | 1) => void;
@@ -162,285 +202,411 @@ interface StudioStore {
   surpriseMe: () => void;
 }
 
-export const useStudioStore = create<StudioStore>((set, get) => ({
-  project: loadSavedProject(),
-  route: readInitialRoute(),
-  theme: typeof document !== 'undefined' && !document.documentElement.classList.contains('dark') ? 'light' : 'dark',
-  zoom: 1,
-  showHandles: true,
-  expandedEffectUid: null,
-  cmdOpen: false,
-  exportOpen: false,
-  timeSec: 0,
+export const useStudioStore = create<StudioStore>((set, get) => {
+  const commitWithHistory = (updater: (s: StudioStore) => Partial<StudioStore>) => {
+    set((s) => {
+      const nextPast = [...s.past.slice(-(MAX_HISTORY - 1)), cloneProject(s.project)];
+      const partial = updater(s);
+      if (partial.project) persist(partial.project);
+      return { ...partial, past: nextPast, future: [] };
+    });
+  };
 
-  setRoute: (route) => {
-    set({ route });
-    const target = `#/${route}`;
-    if (window.location.hash !== target) {
-      window.location.hash = target;
-    }
-  },
-  toggleTheme: () => {
-    const next = get().theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.classList.toggle('dark', next === 'dark');
-    try { localStorage.setItem(THEME_KEY, next); } catch {}
-    set({ theme: next });
-  },
-  setZoom: (zoom) => set({ zoom: Math.max(0.3, Math.min(2.5, zoom)) }),
-  toggleHandles: () => set((s) => ({ showHandles: !s.showHandles })),
-  setExpandedEffect: (expandedEffectUid) => set({ expandedEffectUid }),
-  setCmdOpen: (cmdOpen) => set({ cmdOpen }),
-  setExportOpen: (exportOpen) => set({ exportOpen }),
-  setTimeSec: (timeSec) => set({ timeSec }),
+  return {
+    project: loadSavedProject(),
+    past: [],
+    future: [],
+    route: readInitialRoute(),
+    mobileTab: 'effects',
+    theme: typeof document !== 'undefined' && !document.documentElement.classList.contains('dark') ? 'light' : 'dark',
+    zoom: 1,
+    showHandles: true,
+    showChecker: false,
+    effectsBypass: false,
+    focusMode: false,
+    orientationMode: 'auto',
+    isFullscreen: false,
+    expandedEffectUid: null,
+    cmdOpen: false,
+    exportOpen: false,
+    shortcutsOpen: false,
+    toastMsg: '',
+    timeSec: 0,
 
-  setName: (name) => set((s) => {
-    const project = { ...s.project, name };
-    persist(project);
-    return { project };
-  }),
-
-  setGenerator: (type) => set((s) => {
-    if (!GENERATOR_MAP[type]) return s;
-    const project: ProjectState = {
-      ...s.project,
-      generator: {
-        type,
-        seed: s.project.generator.seed,
-        params: defaultParamsForGenerator(type),
-      },
-    };
-    persist(project);
-    return { project };
-  }),
-
-  setGenParam: (key, val) => set((s) => {
-    const project: ProjectState = {
-      ...s.project,
-      generator: {
-        ...s.project.generator,
-        params: { ...s.project.generator.params, [key]: val },
-      },
-    };
-    persist(project);
-    return { project };
-  }),
-
-  reseed: () => set((s) => {
-    const project: ProjectState = {
-      ...s.project,
-      generator: { ...s.project.generator, seed: Math.floor(Math.random() * 99999) + 1 },
-    };
-    persist(project);
-    return { project };
-  }),
-
-  setImageUrl: (imageUrl) => set((s) => ({
-    project: {
-      ...s.project,
-      imageUrl,
-      generator: imageUrl ? { type: 'image', seed: s.project.generator.seed, params: { fit: 1.0 } } : s.project.generator,
+    setRoute: (route) => {
+      set({ route, mobileTab: route === 'gallery' ? 'gallery' : route });
+      const target = `#/${route}`;
+      if (window.location.hash !== target) window.location.hash = target;
     },
-  })),
+    setMobileTab: (mobileTab) => {
+      if (mobileTab === 'inspector') {
+        set({ mobileTab });
+      } else {
+        set({ mobileTab, route: mobileTab });
+        const target = `#/${mobileTab}`;
+        if (window.location.hash !== target) window.location.hash = target;
+      }
+    },
+    toggleTheme: () => {
+      const next = get().theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.classList.toggle('dark', next === 'dark');
+      try { localStorage.setItem(THEME_KEY, next); } catch {}
+      set({ theme: next });
+      get().showToast(next === 'dark' ? 'Dark obsidian theme' : 'Light studio theme');
+    },
+    setZoom: (zoom) => set({ zoom: Math.max(0.3, Math.min(2.5, zoom)) }),
+    toggleHandles: () => set((s) => {
+      get().showToast(!s.showHandles ? 'Handles visible (V)' : 'Handles hidden (V)');
+      return { showHandles: !s.showHandles };
+    }),
+    toggleChecker: () => set((s) => ({ showChecker: !s.showChecker })),
+    toggleEffectsBypass: () => set((s) => {
+      get().showToast(!s.effectsBypass ? 'Effects bypassed (H)' : 'Effects active (H)');
+      return { effectsBypass: !s.effectsBypass };
+    }),
+    toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
+    cycleOrientation: () => {
+      const order: OrientationMode[] = ['auto', 'landscape', 'portrait'];
+      const cur = get().orientationMode;
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      set({ orientationMode: next });
 
-  updateStop: (id, patch) => set((s) => {
-    const project: ProjectState = {
-      ...s.project,
-      colors: {
-        ...s.project.colors,
-        stops: s.project.colors.stops.map((st) => (st.id === id ? { ...st, ...patch } : st)),
+      if (window.AndroidBridge?.setOrientation) {
+        window.AndroidBridge.setOrientation(next);
+        get().showToast(`Rotation: ${next.toUpperCase()}`);
+        return;
+      }
+      // Web Screen Orientation API fallback
+      const orient = screen.orientation as ScreenOrientation & {
+        lock?: (o: string) => Promise<void>;
+        unlock?: () => void;
+      };
+      try {
+        if (next === 'auto') {
+          orient?.unlock?.();
+          get().showToast('Auto-Rotate enabled');
+        } else {
+          orient?.lock?.(next === 'landscape' ? 'landscape' : 'portrait')?.catch(() => {
+            get().showToast(`Rotate phone manually for ${next} PC view`);
+          });
+          get().showToast(`Orientation: ${next === 'landscape' ? 'Landscape (PC View)' : 'Portrait (Mobile)'}`);
+        }
+      } catch {
+        get().showToast(`Orientation preference: ${next}`);
+      }
+    },
+    toggleFullscreen: () => {
+      const next = !get().isFullscreen;
+      if (window.AndroidBridge?.setFullscreen) {
+        window.AndroidBridge.setFullscreen(next);
+        set({ isFullscreen: next });
+        get().showToast(next ? 'Fullscreen On' : 'Fullscreen Off');
+        return;
+      }
+      try {
+        if (next && !document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else if (!next && document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      } catch {}
+      set({ isFullscreen: next });
+    },
+    setFullscreenFlag: (isFullscreen) => set({ isFullscreen }),
+    setExpandedEffect: (expandedEffectUid) => set({ expandedEffectUid }),
+    setCmdOpen: (cmdOpen) => set({ cmdOpen }),
+    setExportOpen: (exportOpen) => set({ exportOpen }),
+    setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+    showToast: (msg, ms = 2200) => {
+      set({ toastMsg: msg });
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => set({ toastMsg: '' }), ms);
+    },
+    setTimeSec: (timeSec) => set({ timeSec }),
+
+    pushHistory: () => set((s) => ({
+      past: [...s.past.slice(-(MAX_HISTORY - 1)), cloneProject(s.project)],
+      future: [],
+    })),
+
+    undo: () => {
+      const { past, future, project } = get();
+      if (!past.length) { get().showToast('Nothing to undo'); return; }
+      const prev = past[past.length - 1];
+      persist(prev);
+      set({ project: prev, past: past.slice(0, -1), future: [cloneProject(project), ...future.slice(0, MAX_HISTORY - 1)] });
+      get().showToast('Undo (Ctrl+Z)');
+    },
+
+    redo: () => {
+      const { past, future, project } = get();
+      if (!future.length) { get().showToast('Nothing to redo'); return; }
+      const next = future[0];
+      persist(next);
+      set({ project: next, past: [...past.slice(-(MAX_HISTORY - 1)), cloneProject(project)], future: future.slice(1) });
+      get().showToast('Redo (Ctrl+Shift+Z)');
+    },
+
+    setName: (name) => set((s) => {
+      const project = { ...s.project, name };
+      persist(project);
+      return { project };
+    }),
+
+    setGenerator: (type) => commitWithHistory((s) => {
+      if (!GENERATOR_MAP[type]) return {};
+      return {
+        project: {
+          ...s.project,
+          generator: { type, seed: s.project.generator.seed, params: defaultParamsForGenerator(type) },
+        },
+      };
+    }),
+
+    setGenParam: (key, val, record = false) => {
+      if (record) {
+        commitWithHistory((s) => ({
+          project: {
+            ...s.project,
+            generator: { ...s.project.generator, params: { ...s.project.generator.params, [key]: val } },
+          },
+        }));
+      } else {
+        set((s) => {
+          const project: ProjectState = {
+            ...s.project,
+            generator: { ...s.project.generator, params: { ...s.project.generator.params, [key]: val } },
+          };
+          persist(project);
+          return { project };
+        });
+      }
+    },
+
+    reseed: () => {
+      commitWithHistory((s) => ({
+        project: {
+          ...s.project,
+          generator: { ...s.project.generator, seed: Math.floor(Math.random() * 99999) + 1 },
+        },
+      }));
+      get().showToast(`Seed ${get().project.generator.seed}`);
+    },
+
+    setImageUrl: (imageUrl) => commitWithHistory((s) => ({
+      project: {
+        ...s.project,
+        imageUrl,
+        generator: imageUrl ? { type: 'image', seed: s.project.generator.seed, params: { fit: 1.0 } } : s.project.generator,
       },
-    };
-    persist(project);
-    return { project };
-  }),
+    })),
 
-  addStop: () => set((s) => {
-    if (s.project.colors.stops.length >= 12) return s;
-    const id = `s_${Date.now().toString(36)}`;
-    const project: ProjectState = {
-      ...s.project,
-      colors: {
-        ...s.project.colors,
-        stops: [
-          ...s.project.colors.stops,
-          { id, color: '#ff8a4c', pos: 0.5, alpha: 1, x: 0.5, y: 0.5 },
-        ],
-      },
-    };
-    persist(project);
-    return { project };
-  }),
+    updateStop: (id, patch, record = false) => {
+      if (record) {
+        commitWithHistory((s) => ({
+          project: {
+            ...s.project,
+            colors: { ...s.project.colors, stops: s.project.colors.stops.map((st) => (st.id === id ? { ...st, ...patch } : st)) },
+          },
+        }));
+      } else {
+        set((s) => {
+          const project: ProjectState = {
+            ...s.project,
+            colors: { ...s.project.colors, stops: s.project.colors.stops.map((st) => (st.id === id ? { ...st, ...patch } : st)) },
+          };
+          persist(project);
+          return { project };
+        });
+      }
+    },
 
-  removeStop: (id) => set((s) => {
-    if (s.project.colors.stops.length <= 2) return s;
-    const project: ProjectState = {
-      ...s.project,
-      colors: {
-        ...s.project.colors,
-        stops: s.project.colors.stops.filter((st) => st.id !== id),
-      },
-    };
-    persist(project);
-    return { project };
-  }),
+    addStop: () => commitWithHistory((s) => {
+      if (s.project.colors.stops.length >= 12) return {};
+      const id = `s_${Date.now().toString(36)}`;
+      return {
+        project: {
+          ...s.project,
+          colors: {
+            ...s.project.colors,
+            stops: [...s.project.colors.stops, { id, color: '#ff8a4c', pos: 0.5, alpha: 1, x: 0.5, y: 0.5 }],
+          },
+        },
+      };
+    }),
 
-  setColorMeta: (patch) => set((s) => {
-    const project: ProjectState = { ...s.project, colors: { ...s.project.colors, ...patch } };
-    persist(project);
-    return { project };
-  }),
+    removeStop: (id) => commitWithHistory((s) => {
+      if (s.project.colors.stops.length <= 2) return {};
+      return {
+        project: {
+          ...s.project,
+          colors: { ...s.project.colors, stops: s.project.colors.stops.filter((st) => st.id !== id) },
+        },
+      };
+    }),
 
-  addEffect: (type) => set((s) => {
-    if (!EFFECT_MAP[type]) return s;
-    const uid = nextUid();
-    const inst: EffectInstance = {
-      uid,
-      type,
-      enabled: true,
-      mix: 1,
-      blend: 'normal',
-      params: defaultParamsForEffect(type),
-    };
-    const project: ProjectState = { ...s.project, effects: [...s.project.effects, inst] };
-    persist(project);
-    return { project, expandedEffectUid: uid };
-  }),
+    setColorMeta: (patch) => commitWithHistory((s) => ({
+      project: { ...s.project, colors: { ...s.project.colors, ...patch } },
+    })),
 
-  applyEffectPreset: (preset) => set((s) => {
-    const effects: EffectInstance[] = preset.stack.map((item) => ({
-      uid: nextUid(),
-      type: item.type,
-      enabled: true,
-      mix: item.mix ?? 1,
-      blend: (item.blend ?? 'normal') as BlendMode,
-      params: { ...defaultParamsForEffect(item.type), ...item.params },
-    }));
-    const project: ProjectState = { ...s.project, effects };
-    persist(project);
-    return { project, expandedEffectUid: effects[0]?.uid ?? null };
-  }),
+    addEffect: (type) => {
+      if (!EFFECT_MAP[type]) return;
+      const uid = nextUid();
+      commitWithHistory((s) => {
+        const inst: EffectInstance = { uid, type, enabled: true, mix: 1, blend: 'normal', params: defaultParamsForEffect(type) };
+        return { project: { ...s.project, effects: [...s.project.effects, inst] }, expandedEffectUid: uid };
+      });
+      get().showToast(`Added ${EFFECT_MAP[type].name}`);
+    },
 
-  updateEffect: (uid, patch) => set((s) => {
-    const project: ProjectState = {
-      ...s.project,
-      effects: s.project.effects.map((e) => (e.uid === uid ? { ...e, ...patch } : e)),
-    };
-    persist(project);
-    return { project };
-  }),
+    applyEffectPreset: (preset) => {
+      commitWithHistory((s) => {
+        const effects: EffectInstance[] = preset.stack.map((item) => ({
+          uid: nextUid(),
+          type: item.type,
+          enabled: true,
+          mix: item.mix ?? 1,
+          blend: (item.blend ?? 'normal') as BlendMode,
+          params: { ...defaultParamsForEffect(item.type), ...item.params },
+        }));
+        return { project: { ...s.project, effects }, expandedEffectUid: effects[0]?.uid ?? null };
+      });
+      get().showToast(`Preset: ${preset.name}`);
+    },
 
-  updateEffectParam: (uid, key, val) => set((s) => {
-    const project: ProjectState = {
-      ...s.project,
-      effects: s.project.effects.map((e) =>
-        e.uid === uid ? { ...e, params: { ...e.params, [key]: val } } : e
-      ),
-    };
-    persist(project);
-    return { project };
-  }),
+    updateEffect: (uid, patch, record = false) => {
+      if (record) {
+        commitWithHistory((s) => ({
+          project: { ...s.project, effects: s.project.effects.map((e) => (e.uid === uid ? { ...e, ...patch } : e)) },
+        }));
+      } else {
+        set((s) => {
+          const project = { ...s.project, effects: s.project.effects.map((e) => (e.uid === uid ? { ...e, ...patch } : e)) };
+          persist(project);
+          return { project };
+        });
+      }
+    },
 
-  removeEffect: (uid) => set((s) => {
-    const project: ProjectState = { ...s.project, effects: s.project.effects.filter((e) => e.uid !== uid) };
-    persist(project);
-    return { project, expandedEffectUid: s.expandedEffectUid === uid ? null : s.expandedEffectUid };
-  }),
+    updateEffectParam: (uid, key, val, record = false) => {
+      if (record) {
+        commitWithHistory((s) => ({
+          project: {
+            ...s.project,
+            effects: s.project.effects.map((e) => (e.uid === uid ? { ...e, params: { ...e.params, [key]: val } } : e)),
+          },
+        }));
+      } else {
+        set((s) => {
+          const project = {
+            ...s.project,
+            effects: s.project.effects.map((e) => (e.uid === uid ? { ...e, params: { ...e.params, [key]: val } } : e)),
+          };
+          persist(project);
+          return { project };
+        });
+      }
+    },
 
-  duplicateEffect: (uid) => set((s) => {
-    const idx = s.project.effects.findIndex((e) => e.uid === uid);
-    if (idx < 0) return s;
-    const orig = s.project.effects[idx];
-    const copy: EffectInstance = { ...orig, uid: nextUid(), params: { ...orig.params } };
-    const effects = [...s.project.effects];
-    effects.splice(idx + 1, 0, copy);
-    const project = { ...s.project, effects };
-    persist(project);
-    return { project, expandedEffectUid: copy.uid };
-  }),
+    removeEffect: (uid) => commitWithHistory((s) => ({
+      project: { ...s.project, effects: s.project.effects.filter((e) => e.uid !== uid) },
+      expandedEffectUid: s.expandedEffectUid === uid ? null : s.expandedEffectUid,
+    })),
 
-  moveEffect: (uid, dir) => set((s) => {
-    const effects = [...s.project.effects];
-    const idx = effects.findIndex((e) => e.uid === uid);
-    const target = idx + dir;
-    if (idx < 0 || target < 0 || target >= effects.length) return s;
-    const tmp = effects[idx];
-    effects[idx] = effects[target];
-    effects[target] = tmp;
-    const project = { ...s.project, effects };
-    persist(project);
-    return { project };
-  }),
+    duplicateEffect: (uid) => commitWithHistory((s) => {
+      const idx = s.project.effects.findIndex((e) => e.uid === uid);
+      if (idx < 0) return {};
+      const orig = s.project.effects[idx];
+      const copy: EffectInstance = { ...orig, uid: nextUid(), params: { ...orig.params } };
+      const effects = [...s.project.effects];
+      effects.splice(idx + 1, 0, copy);
+      return { project: { ...s.project, effects }, expandedEffectUid: copy.uid };
+    }),
 
-  clearEffects: () => set((s) => {
-    const project = { ...s.project, effects: [] };
-    persist(project);
-    return { project, expandedEffectUid: null };
-  }),
+    moveEffect: (uid, dir) => commitWithHistory((s) => {
+      const effects = [...s.project.effects];
+      const idx = effects.findIndex((e) => e.uid === uid);
+      const target = idx + dir;
+      if (idx < 0 || target < 0 || target >= effects.length) return {};
+      const tmp = effects[idx];
+      effects[idx] = effects[target];
+      effects[target] = tmp;
+      return { project: { ...s.project, effects } };
+    }),
 
-  setAnimation: (patch) => set((s) => {
-    const project = { ...s.project, animation: { ...s.project.animation, ...patch } };
-    persist(project);
-    return { project };
-  }),
+    clearEffects: () => commitWithHistory((s) => ({
+      project: { ...s.project, effects: [] },
+      expandedEffectUid: null,
+    })),
 
-  setTransform: (patch) => set((s) => {
-    const project = { ...s.project, transform: { ...s.project.transform, ...patch } };
-    persist(project);
-    return { project };
-  }),
+    setAnimation: (patch) => set((s) => {
+      const project = { ...s.project, animation: { ...s.project.animation, ...patch } };
+      persist(project);
+      return { project };
+    }),
 
-  setCanvas: (patch) => set((s) => {
-    const project = { ...s.project, canvas: { ...s.project.canvas, ...patch } };
-    persist(project);
-    return { project };
-  }),
+    setTransform: (patch) => set((s) => {
+      const project = { ...s.project, transform: { ...s.project.transform, ...patch } };
+      persist(project);
+      return { project };
+    }),
 
-  applyPreset: (preset) => set((s) => {
-    const effects: EffectInstance[] = (preset.project.effects || []).map((e) => ({
-      ...e,
-      uid: nextUid(),
-      params: { ...defaultParamsForEffect(e.type), ...e.params },
-    }));
-    const project: ProjectState = {
-      ...s.project,
-      name: preset.name,
-      generator: {
-        type: preset.project.generator.type,
-        seed: preset.project.generator.seed,
-        params: { ...defaultParamsForGenerator(preset.project.generator.type), ...preset.project.generator.params },
-      },
-      colors: {
-        stops: preset.project.colors.stops.map((st, idx) => ({ ...st, id: st.id || `s${idx}` })),
-        interpolation: preset.project.colors.interpolation,
-        blend: preset.project.colors.blend,
-      },
-      effects,
-      transform: { x: 0, y: 0, scale: 1, rotation: 0 },
-    };
-    persist(project);
-    return { project, expandedEffectUid: effects[0]?.uid ?? null };
-  }),
+    setCanvas: (patch) => commitWithHistory((s) => ({
+      project: { ...s.project, canvas: { ...s.project.canvas, ...patch } },
+    })),
 
-  loadProject: (project) => {
-    persist(project);
-    set({ project, expandedEffectUid: project.effects[0]?.uid ?? null });
-  },
+    applyPreset: (preset) => {
+      commitWithHistory((s) => {
+        const effects: EffectInstance[] = (preset.project.effects || []).map((e) => ({
+          ...e,
+          uid: nextUid(),
+          params: { ...defaultParamsForEffect(e.type), ...e.params },
+        }));
+        return {
+          project: {
+            ...s.project,
+            name: preset.name,
+            generator: {
+              type: preset.project.generator.type,
+              seed: preset.project.generator.seed,
+              params: { ...defaultParamsForGenerator(preset.project.generator.type), ...preset.project.generator.params },
+            },
+            colors: {
+              stops: preset.project.colors.stops.map((st, idx) => ({ ...st, id: st.id || `s${idx}` })),
+              interpolation: preset.project.colors.interpolation,
+              blend: preset.project.colors.blend,
+            },
+            effects,
+            transform: { x: 0, y: 0, scale: 1, rotation: 0 },
+          },
+          expandedEffectUid: effects[0]?.uid ?? null,
+        };
+      });
+      get().showToast(`Loaded: ${preset.name}`);
+    },
 
-  resetProject: () => {
-    const project = createInitialProject();
-    persist(project);
-    set({ project, expandedEffectUid: project.effects[0]?.uid ?? null });
-  },
+    loadProject: (project) => commitWithHistory(() => ({
+      project,
+      expandedEffectUid: project.effects[0]?.uid ?? null,
+    })),
 
-  surpriseMe: () => {
-    const pick = PRESETS[Math.floor(Math.random() * PRESETS.length)];
-    const seed = Math.floor(Math.random() * 99999) + 1;
-    get().applyPreset({ ...pick, project: { ...pick.project, generator: { ...pick.project.generator, seed } } });
-    // Occasionally mix in a different generator from registry
-    if (Math.random() < 0.3) {
-      const g = GENERATORS.filter((x) => x.id !== 'image' && x.id !== 'simple');
-      const randGen = g[Math.floor(Math.random() * g.length)];
-      if (randGen) get().setGenerator(randGen.id);
-    }
-  },
-}));
+    resetProject: () => {
+      commitWithHistory(() => {
+        const project = createInitialProject();
+        return { project, expandedEffectUid: project.effects[0]?.uid ?? null };
+      });
+      get().showToast('Project reset');
+    },
+
+    surpriseMe: () => {
+      const pick = PRESETS[Math.floor(Math.random() * PRESETS.length)];
+      const seed = Math.floor(Math.random() * 99999) + 1;
+      get().applyPreset({ ...pick, project: { ...pick.project, generator: { ...pick.project.generator, seed } } });
+      if (Math.random() < 0.3) {
+        const g = GENERATORS.filter((x) => x.id !== 'image' && x.id !== 'simple');
+        const randGen = g[Math.floor(Math.random() * g.length)];
+        if (randGen) get().setGenerator(randGen.id);
+      }
+    },
+  };
+});

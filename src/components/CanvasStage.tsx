@@ -1,5 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Grid, Minus, Pause, Play, Plus, Shuffle } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  Grid,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  Redo2,
+  RotateCw,
+  Shuffle,
+  Undo2,
+} from 'lucide-react';
 import { EFFECT_MAP } from '../engine/shaders/effects';
 import { GENERATOR_MAP } from '../engine/shaders/generators';
 import { WebGL2Renderer } from '../engine/renderer';
@@ -8,11 +22,22 @@ import { useStudioStore } from '../store/useStudioStore';
 export function CanvasStage() {
   const {
     project,
+    past,
+    future,
     zoom,
     showHandles,
+    showChecker,
+    effectsBypass,
+    isFullscreen,
+    orientationMode,
     timeSec,
     setZoom,
     toggleHandles,
+    toggleChecker,
+    toggleFullscreen,
+    cycleOrientation,
+    undo,
+    redo,
     setTimeSec,
     setAnimation,
     updateStop,
@@ -26,15 +51,15 @@ export function CanvasStage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<WebGL2Renderer | null>(null);
   const stateRef = useRef(project);
+  const bypassRef = useRef(effectsBypass);
   const timeRef = useRef(timeSec);
   const [box, setBox] = useState({ w: 720, h: 450 });
   const [glError, setGlError] = useState<string | null>(null);
-  const [checker, setChecker] = useState(false);
 
   stateRef.current = project;
+  bypassRef.current = effectsBypass;
   timeRef.current = timeSec;
 
-  // Initialize WebGL2 renderer once
   useEffect(() => {
     const cv = canvasRef.current;
     if (!cv) return;
@@ -51,14 +76,16 @@ export function CanvasStage() {
     };
   }, []);
 
-  // Size artboard responsively to stage container & aspect ratio
   useEffect(() => {
     const updateSize = () => {
       const el = stageRef.current;
       if (!el) return;
       const asp = project.canvas.width / Math.max(1, project.canvas.height);
-      const maxW = Math.max(200, el.clientWidth - 72);
-      const maxH = Math.max(160, el.clientHeight - 104);
+      const compact = el.clientHeight < 360 || el.clientWidth < 500;
+      const padX = compact ? 18 : 56;
+      const padY = compact ? 52 : 94;
+      const maxW = Math.max(160, el.clientWidth - padX);
+      const maxH = Math.max(120, el.clientHeight - padY);
       let w = maxW;
       let h = w / asp;
       if (h > maxH) {
@@ -75,7 +102,6 @@ export function CanvasStage() {
     return () => ro.disconnect();
   }, [project.canvas.width, project.canvas.height, zoom]);
 
-  // Real-time 60 FPS WebGL2 render loop
   useEffect(() => {
     let raf = 0;
     let last = performance.now();
@@ -100,7 +126,8 @@ export function CanvasStage() {
           cv.height = th;
         }
         const gen = GENERATOR_MAP[st.generator.type] || GENERATOR_MAP['glass-sheets'];
-        r.render(st, gen, EFFECT_MAP, t);
+        const renderState = bypassRef.current ? { ...st, effects: [] } : st;
+        r.render(renderState, gen, EFFECT_MAP, t);
       }
       raf = requestAnimationFrame(tick);
     };
@@ -131,9 +158,9 @@ export function CanvasStage() {
 
   const genDef = GENERATOR_MAP[project.generator.type];
   const centerGenParam = genDef?.params.find((p) => p.type === 'point');
-  const activePointFx = project.effects.find(
-    (e) => e.enabled && EFFECT_MAP[e.type]?.params.some((p) => p.type === 'point')
-  );
+  const activePointFx = !effectsBypass
+    ? project.effects.find((e) => e.enabled && EFFECT_MAP[e.type]?.params.some((p) => p.type === 'point'))
+    : undefined;
   const fxPointDef = activePointFx ? EFFECT_MAP[activePointFx.type].params.find((p) => p.type === 'point') : null;
   const pctZoom = Math.round((box.w / Math.max(1, project.canvas.width)) * 100);
 
@@ -145,6 +172,7 @@ export function CanvasStage() {
         <span>{pctZoom}%</span>
         <span>·</span>
         <span>WebGL2</span>
+        {effectsBypass && <span className="hud-badge-warn">FX OFF</span>}
       </div>
 
       <div className="stage-hud-tr">
@@ -153,27 +181,19 @@ export function CanvasStage() {
       </div>
 
       {glError && (
-        <div
-          role="alert"
-          style={{
-            position: 'absolute', top: 48, left: '50%', transform: 'translateX(-50%)',
-            background: '#4a1212', color: '#ffd6d6', padding: '8px 14px', borderRadius: 8,
-            border: '1px solid #963333', zIndex: 20, fontSize: 12,
-          }}
-        >
+        <div role="alert" className="gl-error-banner">
           {glError}
         </div>
       )}
 
       <div
         ref={artboardRef}
-        className={`artboard ${checker || project.canvas.transparent ? 'checker' : ''}`}
+        className={`artboard ${showChecker || project.canvas.transparent ? 'checker' : ''}`}
         style={{ width: box.w, height: box.h }}
       >
         <canvas ref={canvasRef} />
         {showHandles && (
           <div className="gizmo-layer">
-            {/* Mesh draggable color stops */}
             {genDef?.useTPS && project.colors.stops.map((s) => (
               <div
                 key={s.id}
@@ -184,7 +204,6 @@ export function CanvasStage() {
               />
             ))}
 
-            {/* Generator center focal point */}
             {centerGenParam && (() => {
               const pt = (project.generator.params[centerGenParam.key] as [number, number]) || [0.5, 0.5];
               return (
@@ -197,7 +216,6 @@ export function CanvasStage() {
               );
             })()}
 
-            {/* Active optical effect focal point */}
             {activePointFx && fxPointDef && (() => {
               const pt = (activePointFx.params[fxPointDef.key] as [number, number]) || [0.5, 0.5];
               return (
@@ -215,25 +233,27 @@ export function CanvasStage() {
 
       {/* Floating Bottom Toolbar */}
       <div className="stage-bar">
-        <button className={showHandles ? 'active' : ''} onClick={toggleHandles} title="Toggle draggable handles">
-          {showHandles ? <Eye size={13} /> : <EyeOff size={13} />} Handles
+        <button className={showHandles ? 'active' : ''} onClick={toggleHandles} title="Handles (V)">
+          {showHandles ? <Eye size={13} /> : <EyeOff size={13} />} <span className="sb-lbl">Handles</span>
         </button>
-        <button className={checker ? 'active' : ''} onClick={() => setChecker((c) => !c)} title="Toggle checkerboard">
+        <button className={showChecker ? 'active' : ''} onClick={toggleChecker} title="Grid (G)">
           <Grid size={13} />
         </button>
-        <button onClick={() => setZoom(zoom - 0.15)} title="Zoom out"><Minus size={13} /></button>
-        <span style={{ fontSize: 11, color: 'var(--ink-2)', minWidth: 36, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
-        <button onClick={() => setZoom(zoom + 0.15)} title="Zoom in"><Plus size={13} /></button>
-        <button onClick={surpriseMe} title="Randomize preset (R)"><Shuffle size={13} /></button>
+        <button onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)"><Undo2 size={13} /></button>
+        <button onClick={redo} disabled={!future.length} title="Redo (Ctrl+Shift+Z)"><Redo2 size={13} /></button>
+        <button className="hide-xs" onClick={() => setZoom(zoom - 0.15)} title="Zoom out (-)"><Minus size={13} /></button>
+        <span className="hide-xs" style={{ fontSize: 11, color: 'var(--ink-2)', minWidth: 34, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
+        <button className="hide-xs" onClick={() => setZoom(zoom + 0.15)} title="Zoom in (+)"><Plus size={13} /></button>
+        <button onClick={surpriseMe} title="Randomize (R)"><Shuffle size={13} /></button>
         <button
           className={project.animation.playing ? 'active' : ''}
           onClick={() => setAnimation({ playing: !project.animation.playing })}
-          title="Play / Pause seamless loop (Space)"
+          title="Play / Pause (Space)"
         >
           {project.animation.playing ? <Pause size={13} /> : <Play size={13} />}
         </button>
         <input
-          className="scrub"
+          className="scrub hide-xs"
           type="range"
           min={0}
           max={project.animation.duration || 8}
@@ -246,7 +266,13 @@ export function CanvasStage() {
             setAnimation({ playing: false });
           }}
         />
-        <span className="time-lbl">{timeSec.toFixed(1)}s</span>
+        <span className="time-lbl hide-xs">{timeSec.toFixed(1)}s</span>
+        <button onClick={cycleOrientation} title={`Orientation: ${orientationMode} (L)`}>
+          <RotateCw size={13} />
+        </button>
+        <button onClick={toggleFullscreen} title="Fullscreen (F)">
+          {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+        </button>
       </div>
     </main>
   );

@@ -1,5 +1,9 @@
 export type RouteView = 'generators' | 'effects' | 'presets' | 'gallery';
 
+export type OrientationMode = 'auto' | 'landscape' | 'portrait';
+
+export type MobileTab = 'effects' | 'generators' | 'presets' | 'inspector' | 'gallery';
+
 export type ParamType = 'number' | 'int' | 'select' | 'bool' | 'point' | 'angle';
 
 export interface ParamOption {
@@ -142,4 +146,18 @@ export interface PresetDef {
     generator: ProjectState['generator'];
     colors: ProjectState['colors'];
   };
+}
+
+export interface AndroidBridgeApi {
+  saveBase64File: (base64: string, filename: string, mimeType: string) => boolean;
+  setOrientation: (mode: OrientationMode) => void;
+  setFullscreen: (enabled: boolean) => void;
+  showToast: (msg: string) => void;
+  getVersion: () => string;
+}
+
+declare global {
+  interface Window {
+    AndroidBridge?: AndroidBridgeApi;
+  }
 }

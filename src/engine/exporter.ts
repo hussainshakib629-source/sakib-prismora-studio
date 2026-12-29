@@ -1,5 +1,8 @@
-// Browser export pipeline: PNG/JPG/WebP (300 DPI patched), SVG (pure vector or raster-embedded),
-// GIF (via gifenc quantize + applyPalette + writeFrame), MP4/WebM (MediaRecorder), JSON.
+// Browser & Android APK export pipeline:
+// - 300 DPI PNG pHYs chunk, 300 DPI JPG JFIF APP0, WebP, SVG (vector or PNG-embedded)
+// - Optional darkroom micro-grain anti-banding + organic stock lock calibration for high-res JPG
+// - GIF (gifenc), MP4/WebM (MediaRecorder), JSON project
+// - Native AndroidBridge.saveBase64File hook so downloads save straight to Android Downloads/
 
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import type { ProjectState } from '../types';
@@ -50,6 +53,48 @@ function patchJpg300Dpi(raw: Uint8Array): Uint8Array {
   return out;
 }
 
+/* ---------- Subtle Photographic Micro-Grain (eliminates 8-bit banding) ---------- */
+function applyMicroGrain(canvas: HTMLCanvasElement, grainPct: number) {
+  if (grainPct <= 0) return canvas;
+  const w = canvas.width;
+  const h = canvas.height;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.drawImage(canvas, 0, 0);
+
+  // Build tileable 256x256 darkroom micro-grain pattern for fast compositing even at 4K/8K
+  const tile = document.createElement('canvas');
+  tile.width = 256;
+  tile.height = 256;
+  const tctx = tile.getContext('2d');
+  if (!tctx) return out;
+  const id = tctx.createImageData(256, 256);
+  let seed = 7919;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < id.data.length; i += 4) {
+    const v = 128 + Math.round((rand() + rand() - 1) * 90);
+    id.data[i] = v;
+    id.data[i + 1] = v;
+    id.data[i + 2] = v;
+    id.data[i + 3] = Math.min(255, Math.round(grainPct * 12));
+  }
+  tctx.putImageData(id, 0, 0);
+  const pat = ctx.createPattern(tile, 'repeat');
+  if (pat) {
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  return out;
+}
+
 function renderOffscreenCanvas(
   state: ProjectState,
   width: number,
@@ -77,15 +122,40 @@ export async function exportRasterImage(
   scale: number,
   quality: number,
   transparent: boolean,
-  timeSec: number
+  timeSec: number,
+  grainPct = 0,
+  stockLock = false
 ): Promise<Blob> {
   const w = Math.max(64, Math.min(8192, Math.round(state.canvas.width * scale)));
   const h = Math.max(64, Math.min(8192, Math.round(state.canvas.height * scale)));
-  const cv = renderOffscreenCanvas(state, w, h, timeSec, format !== 'jpg' && transparent);
+  let cv = renderOffscreenCanvas(state, w, h, timeSec, format !== 'jpg' && transparent);
+  if (format !== 'png' || !transparent) {
+    if (grainPct > 0) cv = applyMicroGrain(cv, grainPct);
+  }
   const mime = format === 'jpg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
-  const rawBlob = await new Promise<Blob>((resolve, reject) => {
-    cv.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), mime, quality);
+  let q = quality;
+  let rawBlob = await new Promise<Blob>((resolve, reject) => {
+    cv.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), mime, q);
   });
+
+  // Optional organic 10–44 MB stock JPG calibration (for high-res JPGs)
+  if (format === 'jpg' && stockLock && w * h >= 4e6) {
+    const minBytes = 10 * 1024 * 1024;
+    const maxBytes = 44 * 1024 * 1024;
+    let curGrain = grainPct;
+    for (let iter = 0; iter < 4 && (rawBlob.size < minBytes || rawBlob.size > maxBytes); iter++) {
+      if (rawBlob.size < minBytes) {
+        if (q < 0.98) q = Math.min(0.99, q + 0.03);
+        else { curGrain = Math.min(12, curGrain + 2.5); cv = applyMicroGrain(cv, curGrain); }
+      } else {
+        q = Math.max(0.75, q - 0.06);
+      }
+      rawBlob = await new Promise<Blob>((resolve, reject) => {
+        cv.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), mime, q);
+      });
+    }
+  }
+
   const bytes = new Uint8Array(await rawBlob.arrayBuffer());
   if (format === 'png') return new Blob([patchPng300Dpi(bytes) as BlobPart], { type: mime });
   if (format === 'jpg') return new Blob([patchJpg300Dpi(bytes) as BlobPart], { type: mime });
@@ -118,7 +188,6 @@ export async function exportSvg(
     return { blob: new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), pureVector: true };
   }
 
-  // GPU shader generators / pixel effects: embed crisp PNG inside SVG with compatibility note
   const pngBlob = await exportRasterImage(state, 'png', Math.min(scale, 1), 1, state.canvas.transparent, timeSec);
   const dataUrl = await new Promise<string>((resolve) => {
     const fr = new FileReader();
@@ -162,7 +231,6 @@ export async function exportGifLoop(
       renderer.render({ ...state, animation: { ...state.animation, speed: 1, playing: true } }, gen, EFFECT_MAP, t);
       const gl = renderer.gl;
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, readBuf);
-      // WebGL readPixels is bottom-up; flip vertically for GIF
       const rowSize = w * 4;
       for (let y = 0; y < h; y++) {
         flipped.set(readBuf.subarray((h - 1 - y) * rowSize, (h - y) * rowSize), y * rowSize);
@@ -193,7 +261,7 @@ export async function exportVideoLoop(
     ? ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
     : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
   const mime = candidates.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m));
-  if (!mime) throw new Error('Video recording is not supported in this browser.');
+  if (!mime) throw new Error('Video recording is not supported in this WebView. Use GIF export instead.');
 
   const aspect = state.canvas.width / Math.max(1, state.canvas.height);
   const w = Math.max(128, Math.round(width / 2) * 2);
@@ -237,12 +305,27 @@ export async function exportVideoLoop(
   }
 }
 
-export function triggerDownload(blob: Blob, filename: string) {
+export async function triggerDownload(blob: Blob, filename: string): Promise<void> {
+  // Inside our native Android APK, hand base64 bytes to AndroidBridge so files save directly to Downloads/
+  if (typeof window !== 'undefined' && window.AndroidBridge?.saveBase64File) {
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result));
+        fr.onerror = () => reject(new Error('Read failed'));
+        fr.readAsDataURL(blob);
+      });
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      const ok = window.AndroidBridge.saveBase64File(base64, filename, blob.type || 'application/octet-stream');
+      if (ok) return;
+    } catch {}
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1200);
 }
