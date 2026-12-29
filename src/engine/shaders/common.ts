@@ -138,15 +138,15 @@ vec2 worley(vec2 p) {
   return vec2(sqrt(d1), sqrt(d2) - sqrt(d1));
 }
 
-// Perceptual OKLab <-> sRGB
-vec3 srgbToLinear(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
-vec3 linearToSrgb(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
+// Perceptual OKLab <-> sRGB (mobile GPU NaN-safe)
+vec3 srgbToLinear(vec3 c) { return pow(max(c, vec3(1e-5)), vec3(2.2)); }
+vec3 linearToSrgb(vec3 c) { return pow(max(c, vec3(1e-5)), vec3(1.0 / 2.2)); }
 
 vec3 toOklab(vec3 c) {
   c = srgbToLinear(clamp(c, 0.0, 1.0));
-  float l = pow(max(0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b, 0.0), 1.0 / 3.0);
-  float m = pow(max(0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b, 0.0), 1.0 / 3.0);
-  float s = pow(max(0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b, 0.0), 1.0 / 3.0);
+  float l = pow(max(0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b, 1e-6), 1.0 / 3.0);
+  float m = pow(max(0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b, 1e-6), 1.0 / 3.0);
+  float s = pow(max(0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b, 1e-6), 1.0 / 3.0);
   return vec3(
     0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
     1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
@@ -164,7 +164,7 @@ vec3 fromOklab(vec3 lab) {
     -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
     -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
   );
-  return clamp(linearToSrgb(c), 0.0, 1.0);
+  return clamp(linearToSrgb(max(c, vec3(0.0))), 0.0, 1.0);
 }
 
 vec3 rgb2hsv(vec3 c) {
@@ -204,7 +204,7 @@ vec2 toComp(vec2 uv) {
 float bayer4(vec2 p) {
   int x = int(mod(p.x, 4.0));
   int y = int(mod(p.y, 4.0));
-  int idx = y * 4 + x;
+  int idx = clamp(y * 4 + x, 0, 15);
   const float b[16] = float[16](
      0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
     12.0/16.0,  4.0/16.0, 14.0/16.0,  6.0/16.0,
@@ -214,10 +214,10 @@ float bayer4(vec2 p) {
   return b[idx];
 }
 
-// TPS Kernel for silky mesh gradients
+// TPS Kernel (branch-safe log for ARM Mali / Qualcomm Adreno)
 float tpsPhi(vec2 d) {
   float r2 = dot(d, d);
-  return r2 < 1e-10 ? 0.0 : 0.5 * r2 * log(r2);
+  return r2 < 1e-8 ? 0.0 : 0.5 * r2 * log(max(r2, 1e-8));
 }
 
 vec3 evalMeshTPS(vec2 p) {

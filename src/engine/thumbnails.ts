@@ -1,4 +1,5 @@
-// Shared single-context offscreen WebGL2 thumbnail generator so browsers never hit WebGL context limits
+// Mobile-safe shared WebGL2 thumbnail renderer + async chunk helper
+// Uses 128x80 RGBA8 offscreen canvas so budget Android phones never freeze on boot.
 
 import type { EffectPreset, GeneratorDef, PresetDef, ProjectState } from '../types';
 import { EFFECT_MAP } from './shaders/effects';
@@ -13,8 +14,8 @@ function getRenderer(): WebGL2Renderer | null {
   if (sharedRenderer) return sharedRenderer;
   try {
     const cv = document.createElement('canvas');
-    cv.width = 160;
-    cv.height = 100;
+    cv.width = 128;
+    cv.height = 80;
     sharedRenderer = new WebGL2Renderer(cv, { preserveDrawingBuffer: true });
     return sharedRenderer;
   } catch {
@@ -26,11 +27,15 @@ function renderToDataUrl(state: ProjectState, key: string): string {
   if (cache.has(key)) return cache.get(key)!;
   const r = getRenderer();
   if (!r) return '';
-  const gen = GENERATOR_MAP[state.generator.type] || GENERATOR_MAP['glass-sheets'];
-  r.render({ ...state, canvas: { ...state.canvas, width: 160, height: 100, transparent: false } }, gen, EFFECT_MAP, 0.25);
-  const url = r.canvas.toDataURL('image/jpeg', 0.8);
-  cache.set(key, url);
-  return url;
+  try {
+    const gen = GENERATOR_MAP[state.generator.type] || GENERATOR_MAP['glass-sheets'];
+    r.render({ ...state, canvas: { ...state.canvas, width: 128, height: 80, transparent: false } }, gen, EFFECT_MAP, 0.25);
+    const url = r.canvas.toDataURL('image/jpeg', 0.72);
+    cache.set(key, url);
+    return url;
+  } catch {
+    return '';
+  }
 }
 
 export function getPresetThumb(preset: PresetDef): string {
@@ -70,6 +75,6 @@ export function getEffectPresetThumb(ep: EffectPreset, baseProject: ProjectState
       params: { ...params, ...item.params },
     };
   });
-  const key = `ep:${ep.id}:${baseProject.generator.type}:${baseProject.generator.seed}`;
+  const key = `ep:${ep.id}:${baseProject.generator.type}`;
   return renderToDataUrl({ ...baseProject, effects }, key);
 }

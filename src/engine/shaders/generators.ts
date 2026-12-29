@@ -45,7 +45,7 @@ vec4 generate(vec2 uv, vec2 p) {
       float nx = lp.x / halfSz.x;
       float ny = lp.y / halfSz.y;
       float rim = smoothstep(-0.07, 0.0, d) * mask;
-      float sheen = pow(max(0.0, 1.0 - abs(nx * 0.65 + ny * 0.45 - 0.15)), 4.5);
+      float sheen = pow(max(1e-5, 1.0 - abs(nx * 0.65 + ny * 0.45 - 0.15)), 4.5);
       float irid = 0.5 + 0.5 * sin(nx * 6.0 + ny * 3.5 + t * 5.0 + ph);
       vec3 body = rampAt(clamp(t * 0.78 + ny * 0.18 + irid * 0.14, 0.0, 1.0)).rgb;
       vec3 glass = body * (0.8 + sheen * 0.55 * p_reflection);
@@ -84,8 +84,8 @@ vec4 generate(vec2 uv, vec2 p) {
   float w = sin(uRef * 4.5 + ph + u_seed * 0.07) * 0.1 * p_wave * (0.3 + u_motion);
   float ridge = 1.0 - abs(nx);
   float y = 1.0 - uv.y;
-  float crest = pow(clamp(y * p_crest + w + ridge * 0.12, 0.0, 1.0), 1.65);
-  float spec = pow(max(0.0, 1.0 - abs(nx + 0.24)), 7.0) * 0.45 * p_shine;
+  float crest = pow(clamp(y * p_crest + w + ridge * 0.12, 1e-5, 1.0), 1.65);
+  float spec = pow(max(1e-5, 1.0 - abs(nx + 0.24)), 7.0) * 0.45 * p_shine;
   float t = clamp(crest + spec * 0.55 - abs(nx) * 0.14, 0.0, 1.0);
   return vec4(rampAt(t).rgb, 1.0);
 }`,
@@ -114,7 +114,7 @@ vec4 generate(vec2 uv, vec2 p) {
   float a = atan(d.y, d.x);
   float ph = u_phase * TAU;
   float swirl = a + (p_twist + sin(ph) * 0.35 * u_motion) * r * 1.45;
-  float rays = pow(max(0.0, 0.5 + 0.5 * sin(swirl * p_rays + ph * 2.0 + u_seed * 0.1)), p_sharpness);
+  float rays = pow(max(1e-5, 0.5 + 0.5 * sin(swirl * p_rays + ph * 2.0 + u_seed * 0.1)), p_sharpness);
   float core = exp(-r * (4.2 / max(p_core, 0.12)));
   float fall = exp(-r * p_falloff);
   float t = clamp(core * 0.92 + rays * fall * 0.9, 0.0, 1.0);
@@ -248,7 +248,7 @@ vec4 generate(vec2 uv, vec2 p) {
   float diag = p.x * 0.72 + p.y * 0.46;
   float b1 = 0.5 + 0.5 * sin(diag * p_freq + sin(p.y * 3.5 + ph) * p_warp * 1.5);
   float b2 = 0.5 + 0.5 * cos(diag * p_freq * 0.5 - ph + u_seed * 0.07);
-  float t = clamp(pow(b1, 2.0) * 0.74 + b2 * 0.3, 0.0, 1.0);
+  float t = clamp(pow(max(b1, 1e-5), 2.0) * 0.74 + b2 * 0.3, 0.0, 1.0);
   return vec4(rampAt(t).rgb, 1.0);
 }`,
   },
@@ -296,7 +296,7 @@ vec4 generate(vec2 uv, vec2 p) {
   float qy = fbm(q + vec2(5.2, 1.3) - lv);
   float v = fbm(q + vec2(qx, qy) * p_warp);
   float n = clamp(v * 0.5 + 0.5, 0.0, 1.0);
-  float ridge = pow(max(0.0, 1.0 - abs(v * 1.8)), 1.6) * p_ridges;
+  float ridge = pow(max(1e-5, 1.0 - abs(v * 1.8)), 1.6) * p_ridges;
   return vec4(rampAt(clamp(n * 0.72 + ridge * 0.55, 0.0, 1.0)).rgb, 1.0);
 }`,
   },
@@ -326,7 +326,7 @@ vec4 generate(vec2 uv, vec2 p) {
   float ny = (surfH(q + vec2(0.0, e)) - hc) / e;
   vec3 N = normalize(vec3(-nx * 0.16, -ny * 0.16, 1.0));
   vec3 L = normalize(vec3(-0.45, -0.5, 0.75));
-  float spec = pow(max(dot(reflect(-L, N), vec3(0.0, 0.0, 1.0)), 0.0), p_gloss);
+  float spec = pow(max(dot(reflect(-L, N), vec3(0.0, 0.0, 1.0)), 1e-5), p_gloss);
   float env = 0.5 + 0.5 * sin(N.x * 4.5 + N.y * 3.0 + 1.0);
   vec3 col = rampAt(clamp(env * 0.78 + spec * 0.5, 0.0, 1.0)).rgb + spec * 0.35;
   return vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -349,7 +349,7 @@ vec4 generate(vec2 uv, vec2 p) {
   vec2 lv = loopVec(0.35 * u_motion);
   vec2 w1 = worley(p * p_scale + lv);
   vec2 w2 = worley(p * p_scale * 1.6 - lv * 1.2 + 4.3);
-  float caust = pow(max(0.0, 1.0 - w1.y * 3.0), p_sharp) + 0.55 * pow(max(0.0, 1.0 - w2.y * 3.2), p_sharp);
+  float caust = pow(max(1e-5, 1.0 - w1.y * 3.0), p_sharp) + 0.55 * pow(max(1e-5, 1.0 - w2.y * 3.2), p_sharp);
   float depth = (1.0 - uv.y) * 0.45 + exp(-length(p) * 1.4) * 0.35;
   return vec4(rampAt(clamp(depth + caust * 0.52, 0.0, 1.0)).rgb, 1.0);
 }`,
@@ -429,9 +429,9 @@ vec4 generate(vec2 uv, vec2 p) {
   vec2 lv = loopVec(0.28 * u_motion);
   float n1 = fbm(p * 1.9 + lv + seedOffset(2.0) * 0.08);
   float n2 = fbm(p * 3.4 + vec2(n1 * 1.4, -n1 * 1.1) - lv * 0.5);
-  float gas = pow(clamp(n2 * 0.65 + 0.42, 0.0, 1.0), 1.65) * p_density;
+  float gas = pow(clamp(n2 * 0.65 + 0.42, 1e-5, 1.0), 1.65) * p_density;
   vec3 col = rampAt(clamp(gas, 0.0, 1.0)).rgb;
-  float s1 = pow(max(0.0, hash21(floor(uv * vec2(320.0, 180.0)) + u_seed)), 60.0) * p_stars * 2.5;
+  float s1 = pow(max(1e-5, hash21(floor(uv * vec2(320.0, 180.0)) + u_seed)), 60.0) * p_stars * 2.5;
   float s2 = hash21(floor(uv * vec2(120.0, 70.0)) + u_seed * 1.3) > 0.996 ? p_stars : 0.0;
   col += vec3(0.95, 0.97, 1.0) * (s1 + s2);
   return vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -469,7 +469,7 @@ vec4 generate(vec2 uv, vec2 p) {
         vec3 N = vec3(n2, nz);
         vec3 L = normalize(vec3(-0.45, -0.5, 0.72));
         float diff = max(dot(N, L), 0.0);
-        float spec = pow(max(nz * 0.85 + diff * 0.35, 0.0), 10.0) * 0.4;
+        float spec = pow(max(nz * 0.85 + diff * 0.35, 1e-5), 10.0) * 0.4;
         float ang = h.x * PI;
         float uRot = (rot2(ang) * n2).x;
         float groove = 0.82 + 0.22 * sin(asin(clamp(uRot, -1.0, 1.0)) * p_threads);

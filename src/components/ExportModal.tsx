@@ -53,16 +53,18 @@ export function ExportModal() {
     abortRef.current = ctrl;
 
     try {
+      const capScale = Math.min(1, 4096 / Math.max(project.canvas.width * scale, project.canvas.height * scale));
+      const outW = Math.max(64, Math.round(project.canvas.width * scale * capScale));
+      const outH = Math.max(64, Math.round(project.canvas.height * scale * capScale));
+
       if (fmt === 'json') {
         const blob = new Blob([JSON.stringify({ ...project, imageUrl: null }, null, 2)], { type: 'application/json' });
-        await triggerDownload(blob, `${baseName}.json`);
-        setStatus('JSON exported!');
-        showToast('Project JSON saved');
+        const ok = await triggerDownload(blob, `${baseName}.json`);
+        setStatus(ok ? 'JSON exported!' : 'Save failed — please check storage permission.');
+        showToast(ok ? 'Project JSON saved' : 'Export save failed');
       } else if (fmt === 'png' || fmt === 'jpg' || fmt === 'webp') {
-        const w = Math.round(project.canvas.width * scale);
-        const h = Math.round(project.canvas.height * scale);
         setProgress(0.3);
-        setStatus(`Rendering ${w}×${h} (300 DPI)...`);
+        setStatus(`Rendering ${outW}×${outH} (300 DPI)...`);
         const blob = await exportRasterImage(
           project,
           fmt,
@@ -73,37 +75,37 @@ export function ExportModal() {
           fmt === 'png' && transparent ? 0 : grainPct,
           fmt === 'jpg' && stockLock
         );
-        await triggerDownload(blob, `${baseName}_${w}x${h}.${fmt}`);
+        const ok = await triggerDownload(blob, `${baseName}_${outW}x${outH}.${fmt}`);
         const mb = (blob.size / (1024 * 1024)).toFixed(2);
-        setProgress(1);
-        setStatus(`Saved ${mb} MB ${fmt.toUpperCase()} (${w}×${h} · 300 DPI)!`);
-        showToast(`Exported ${mb} MB ${fmt.toUpperCase()}`);
+        setProgress(ok ? 1 : 0);
+        setStatus(ok ? `Saved ${mb} MB ${fmt.toUpperCase()} (${outW}×${outH} · 300 DPI)!` : 'Save failed — please check storage permission.');
+        showToast(ok ? `Exported ${mb} MB ${fmt.toUpperCase()}` : 'Export save failed');
       } else if (fmt === 'svg') {
         setProgress(0.4);
         const res = await exportSvg(project, scale, timeSec);
-        await triggerDownload(res.blob, `${baseName}.svg`);
-        setProgress(1);
-        setStatus(res.pureVector ? 'Pure vector SVG exported!' : 'SVG exported (raster-embedded for GPU shader).');
-        showToast('SVG exported');
+        const ok = await triggerDownload(res.blob, `${baseName}.svg`);
+        setProgress(ok ? 1 : 0);
+        setStatus(!ok ? 'Save failed — please check storage permission.' : res.pureVector ? 'Pure vector SVG exported!' : 'SVG exported (raster-embedded for GPU shader).');
+        showToast(ok ? 'SVG exported' : 'Export save failed');
       } else if (fmt === 'gif') {
         setStatus('Encoding GIF frames via gifenc...');
         const blob = await exportGifLoop(project, Math.min(vidWidth, 800), Math.min(fps, 20), (p) => {
           setProgress(p);
           setStatus(`Encoding GIF ${Math.round(p * 100)}%${calcEta(p)}`);
         }, ctrl.signal);
-        await triggerDownload(blob, `${baseName}.gif`);
-        setStatus(`GIF exported (${(blob.size / 1024).toFixed(0)} KB)!`);
-        showToast('GIF loop saved');
+        const ok = await triggerDownload(blob, `${baseName}.gif`);
+        setStatus(ok ? `GIF exported (${(blob.size / 1024).toFixed(0)} KB)!` : 'Save failed — please check storage permission.');
+        showToast(ok ? 'GIF loop saved' : 'Export save failed');
       } else if (fmt === 'mp4' || fmt === 'webm') {
         setStatus(`Recording seamless ${project.animation.duration}s loop...`);
         const res = await exportVideoLoop(project, fmt, vidWidth, fps, quality, (p) => {
           setProgress(p);
           setStatus(`Recording ${Math.round(p * 100)}%${calcEta(p)}`);
         }, ctrl.signal);
-        await triggerDownload(res.blob, `${baseName}.${res.ext}`);
+        const ok = await triggerDownload(res.blob, `${baseName}.${res.ext}`);
         const mb = (res.blob.size / (1024 * 1024)).toFixed(2);
-        setStatus(`Exported ${mb} MB ${res.ext.toUpperCase()}!`);
-        showToast(`Saved ${mb} MB ${res.ext.toUpperCase()}`);
+        setStatus(ok ? `Exported ${mb} MB ${res.ext.toUpperCase()}!` : 'Save failed — please check storage permission.');
+        showToast(ok ? `Saved ${mb} MB ${res.ext.toUpperCase()}` : 'Export save failed');
       }
     } catch (e) {
       if ((e as Error).name === 'AbortError') setStatus('Cancelled.');
@@ -157,7 +159,16 @@ export function ExportModal() {
               <div className="ctrl-row">
                 <div className="ctrl-head">
                   <span>Resolution (300 DPI)</span>
-                  <span className="ctrl-val">{Math.round(project.canvas.width * scale)} × {Math.round(project.canvas.height * scale)}</span>
+                  <span className="ctrl-val">
+                    {(() => {
+                      const rawW = project.canvas.width * scale;
+                      const rawH = project.canvas.height * scale;
+                      const cap = Math.min(1, 4096 / Math.max(rawW, rawH));
+                      const outW = Math.max(64, Math.round(rawW * cap));
+                      const outH = Math.max(64, Math.round(rawH * cap));
+                      return `${outW} × ${outH}${cap < 1 ? ' (GPU max)' : ''}`;
+                    })()}
+                  </span>
                 </div>
                 <div className="seg">
                   {[0.5, 1, 1.5, 2, 3].map((s) => (

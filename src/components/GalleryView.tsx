@@ -9,9 +9,28 @@ export function GalleryView() {
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    const next: Record<string, string> = {};
-    PRESETS.forEach((p) => { next[p.id] = getPresetThumb(p); });
-    setThumbs(next);
+    let cancelled = false;
+    let idx = 0;
+    let timer = 0;
+    const pump = () => {
+      if (cancelled || idx >= PRESETS.length) return;
+      const end = Math.min(PRESETS.length, idx + 2);
+      const batch: Record<string, string> = {};
+      for (; idx < end; idx++) {
+        const p = PRESETS[idx];
+        const url = getPresetThumb(p);
+        if (url) batch[p.id] = url;
+      }
+      if (!cancelled && Object.keys(batch).length) {
+        setThumbs((prev) => ({ ...prev, ...batch }));
+      }
+      if (idx < PRESETS.length) timer = window.setTimeout(pump, 16);
+    };
+    timer = window.setTimeout(pump, 40);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   return (

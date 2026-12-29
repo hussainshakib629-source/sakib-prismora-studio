@@ -150,6 +150,10 @@ export interface PresetDef {
 
 export interface AndroidBridgeApi {
   saveBase64File: (base64: string, filename: string, mimeType: string) => boolean;
+  beginFile?: (filename: string, mimeType: string) => boolean;
+  appendFileChunk?: (chunk: string) => boolean;
+  finishFile?: () => boolean;
+  abortFile?: () => void;
   setOrientation: (mode: OrientationMode) => void;
   setFullscreen: (enabled: boolean) => void;
   showToast: (msg: string) => void;

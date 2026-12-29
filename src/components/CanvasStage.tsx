@@ -49,6 +49,8 @@ export function CanvasStage() {
   const stageRef = useRef<HTMLDivElement>(null);
   const artboardRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const scrubRef = useRef<HTMLInputElement>(null);
+  const timeLblRef = useRef<HTMLSpanElement>(null);
   const rendererRef = useRef<WebGL2Renderer | null>(null);
   const stateRef = useRef(project);
   const bypassRef = useRef(effectsBypass);
@@ -58,17 +60,18 @@ export function CanvasStage() {
 
   stateRef.current = project;
   bypassRef.current = effectsBypass;
-  timeRef.current = timeSec;
+  // Only sync external jumps (like keyboard Arrow scrubbing or manual scrubber drag)
+  if (!project.animation.playing) timeRef.current = timeSec;
 
   useEffect(() => {
     const cv = canvasRef.current;
     if (!cv) return;
     try {
-      const r = new WebGL2Renderer(cv, { preserveDrawingBuffer: true });
+      const r = new WebGL2Renderer(cv, { preserveDrawingBuffer: false });
       r.onError = (msg) => setGlError(msg);
       rendererRef.current = r;
     } catch (e) {
-      setGlError(e instanceof Error ? e.message : 'WebGL2 unavailable');
+      setGlError(e instanceof Error ? e.message : 'WebGL2 unavailable on this device');
     }
     return () => {
       rendererRef.current?.dispose(true);
@@ -102,38 +105,60 @@ export function CanvasStage() {
     return () => ro.disconnect();
   }, [project.canvas.width, project.canvas.height, zoom]);
 
+  // Zero-re-render 60 FPS WebGL2 render loop (updates scrubber & time DOM directly via refs!)
   useEffect(() => {
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const maxSide = isMobile ? 960 : 1920;
     let raf = 0;
     let last = performance.now();
+    let lastUiTick = 0;
+
     const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (document.hidden) {
+        last = now;
+        return;
+      }
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       const st = stateRef.current;
       let t = timeRef.current;
       if (st.animation.playing) {
-        t = (t + dt) % Math.max(0.5, st.animation.duration || 8);
+        const dur = Math.max(0.5, st.animation.duration || 8);
+        t = (t + dt) % dur;
         timeRef.current = t;
-        setTimeSec(t);
+        // Update scrubber/label smoothly ~12Hz directly in DOM — ZERO React re-renders!
+        if (now - lastUiTick > 80) {
+          lastUiTick = now;
+          if (scrubRef.current) scrubRef.current.value = String(t);
+          if (timeLblRef.current) timeLblRef.current.textContent = `${t.toFixed(1)}s`;
+        }
       }
       const r = rendererRef.current;
       const cv = canvasRef.current;
-      if (r && cv) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const tw = Math.max(64, Math.min(2048, Math.round(cv.clientWidth * dpr)));
-        const th = Math.max(64, Math.min(2048, Math.round(cv.clientHeight * dpr)));
+      if (r && cv && cv.clientWidth > 0 && cv.clientHeight > 0) {
+        const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+        let tw = Math.round(cv.clientWidth * dpr);
+        let th = Math.round(cv.clientHeight * dpr);
+        const cap = Math.min(1, maxSide / Math.max(tw, th, 1));
+        tw = Math.max(64, Math.round(tw * cap));
+        th = Math.max(64, Math.round(th * cap));
         if (cv.width !== tw || cv.height !== th) {
           cv.width = tw;
           cv.height = th;
         }
         const gen = GENERATOR_MAP[st.generator.type] || GENERATOR_MAP['glass-sheets'];
         const renderState = bypassRef.current ? { ...st, effects: [] } : st;
-        r.render(renderState, gen, EFFECT_MAP, t);
+        try {
+          r.render(renderState, gen, EFFECT_MAP, t);
+        } catch (err) {
+          setGlError(err instanceof Error ? err.message : 'WebGL2 render error');
+        }
       }
-      raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [setTimeSec]);
+  }, []);
 
   const startDrag = (onMove: (u: number, v: number) => void) => (ev: React.PointerEvent) => {
     ev.preventDefault();
@@ -247,26 +272,32 @@ export function CanvasStage() {
         <button onClick={surpriseMe} title="Randomize (R)"><Shuffle size={13} /></button>
         <button
           className={project.animation.playing ? 'active' : ''}
-          onClick={() => setAnimation({ playing: !project.animation.playing })}
+          onClick={() => {
+            const nextPlay = !project.animation.playing;
+            setTimeSec(timeRef.current);
+            setAnimation({ playing: nextPlay });
+          }}
           title="Play / Pause (Space)"
         >
           {project.animation.playing ? <Pause size={13} /> : <Play size={13} />}
         </button>
         <input
+          ref={scrubRef}
           className="scrub hide-xs"
           type="range"
           min={0}
           max={project.animation.duration || 8}
           step={0.02}
-          value={timeSec}
+          defaultValue={timeSec}
           onChange={(e) => {
             const v = Number(e.target.value);
             timeRef.current = v;
+            if (timeLblRef.current) timeLblRef.current.textContent = `${v.toFixed(1)}s`;
             setTimeSec(v);
             setAnimation({ playing: false });
           }}
         />
-        <span className="time-lbl hide-xs">{timeSec.toFixed(1)}s</span>
+        <span ref={timeLblRef} className="time-lbl hide-xs">{timeSec.toFixed(1)}s</span>
         <button onClick={cycleOrientation} title={`Orientation: ${orientationMode} (L)`}>
           <RotateCw size={13} />
         </button>

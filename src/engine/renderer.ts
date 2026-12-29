@@ -1,6 +1,9 @@
-// Raw WebGL2 (#version 300 es) multi-pass HDR ping-pong rendering engine
-// Features: fullscreen triangle, RGBA16F/HALF_FLOAT FBOs, KHR_parallel_shader_compile,
-// mipmaps for silky blur/refraction, 256x1 OKLab ramp texture, ASCII glyph atlas.
+// Raw WebGL2 (#version 300 es) multi-pass ping-pong rendering engine
+// Hardened for real Android GPUs (ARM Mali, Qualcomm Adreno, PowerVR):
+// - Safe RGBA8 FBOs by default on mobile (never black-screens on missing OES_texture_float_linear)
+// - Checks FRAMEBUFFER_COMPLETE before using RGBA16F on desktop
+// - Safe context loss handling + MAX_TEXTURE_SIZE query
+// - Mipmap generation (`textureLod`) for optical frost, blur, bloom & glass refraction
 
 import type { EffectDef, GeneratorDef, ParamDef, ProjectState } from '../types';
 import { buildRampTextureData, hexToRgb, rgbToOklab } from './color';
@@ -83,6 +86,7 @@ function blendModeToInt(b: string): number {
 export class WebGL2Renderer {
   gl: WebGL2RenderingContext;
   canvas: HTMLCanvasElement;
+  maxTexSize = 4096;
   private vao: WebGLVertexArrayObject;
   private vbo: WebGLBuffer;
   private rts: RenderTarget[] = [];
@@ -97,6 +101,7 @@ export class WebGL2Renderer {
   private programs = new Map<string, CompiledProgram>();
   private failed = new Set<string>();
   private lastError = '';
+  private contextLost = false;
   onError?: (msg: string) => void;
 
   constructor(canvas: HTMLCanvasElement, opts: { preserveDrawingBuffer?: boolean } = {}) {
@@ -106,24 +111,57 @@ export class WebGL2Renderer {
       alpha: true,
       premultipliedAlpha: true,
       preserveDrawingBuffer: !!opts.preserveDrawingBuffer,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
     });
     if (!gl) {
-      throw new Error('WebGL2 is not available in this browser.');
+      throw new Error('WebGL2 is not available on this device/browser.');
     }
     this.gl = gl;
-    const floatExt = gl.getExtension('EXT_color_buffer_float');
-    this.internalFormat = floatExt ? gl.RGBA16F : gl.RGBA8;
-    this.texType = floatExt ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
-    gl.getExtension('KHR_parallel_shader_compile');
+    this.maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
 
-    // Single fullscreen triangle covering clip space (-1,-1) to (3,-1) to (-1,3)
+    // On mobile GPUs (Mali / Adreno / PowerVR), RGBA16F mipmaps/linear filtering often
+    // render solid black unless BOTH EXT_color_buffer_float AND OES_texture_float_linear exist.
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const canFloatRender = !!gl.getExtension('EXT_color_buffer_float');
+    const canFloatLinear = !!gl.getExtension('OES_texture_float_linear');
+
+    this.internalFormat = gl.RGBA8;
+    this.texType = gl.UNSIGNED_BYTE;
+    if (!isMobile && canFloatRender && canFloatLinear) {
+      // Probe framebuffer completeness before committing to RGBA16F
+      const probeTex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, probeTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 4, 4, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      const probeFbo = gl.createFramebuffer()!;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, probeFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, probeTex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+        this.internalFormat = gl.RGBA16F;
+        this.texType = gl.HALF_FLOAT;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(probeFbo);
+      gl.deleteTexture(probeTex);
+    }
+
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.programs.clear();
+      this.rts = [];
+      this.rampKey = '';
+    });
+
+    // Fullscreen triangle covering clip space (-1,-1) to (3,-1) to (-1,3)
     const vao = gl.createVertexArray();
-    if (!vao) throw new Error('Failed to create VAO');
+    if (!vao) throw new Error('Failed to create WebGL2 VAO');
     this.vao = vao;
     gl.bindVertexArray(vao);
     const vbo = gl.createBuffer();
-    if (!vbo) throw new Error('Failed to create VBO');
+    if (!vbo) throw new Error('Failed to create WebGL2 VBO');
     this.vbo = vbo;
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -161,6 +199,12 @@ export class WebGL2Renderer {
     const fbo = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    // Double-check completeness; fallback cleanly to RGBA8 if mobile GPU refused float FBO
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && this.internalFormat !== gl.RGBA8) {
+      this.internalFormat = gl.RGBA8;
+      this.texType = gl.UNSIGNED_BYTE;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
     return { tex, fbo, w, h };
   }
 
@@ -330,6 +374,7 @@ void main() {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (this.contextLost) return;
       const gl = this.gl;
       gl.bindTexture(gl.TEXTURE_2D, this.imageTex);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -359,6 +404,7 @@ void main() {
     fxMap: Record<string, EffectDef>,
     timeSec: number
   ) {
+    if (this.contextLost) return;
     const gl = this.gl;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -401,7 +447,6 @@ void main() {
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);
 
-    // Pass 1: Generator shader into rts[0]
     let cur = this.rts[0];
     let nxt = this.rts[1];
     gl.bindFramebuffer(gl.FRAMEBUFFER, cur.fbo);
@@ -452,19 +497,17 @@ void main() {
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
 
-    // Pass 2..N: Ping-pong stackable effect shaders
     const activeEffects = state.effects.filter((e) => e.enabled && e.mix > 0.001 && fxMap[e.type]);
     for (const inst of activeEffects) {
       const def = fxMap[inst.type];
       const fxProg = this.getEffectProgram(def);
       if (!fxProg) continue;
 
+      gl.bindTexture(gl.TEXTURE_2D, cur.tex);
       if (def.mips) {
-        gl.bindTexture(gl.TEXTURE_2D, cur.tex);
         gl.generateMipmap(gl.TEXTURE_2D);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       } else {
-        gl.bindTexture(gl.TEXTURE_2D, cur.tex);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       }
 
@@ -492,7 +535,6 @@ void main() {
       const tmp = cur; cur = nxt; nxt = tmp;
     }
 
-    // Final blit to screen
     const blit = this.getBlitProgram();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);

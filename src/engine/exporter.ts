@@ -101,19 +101,25 @@ function renderOffscreenCanvas(
   height: number,
   timeSec: number,
   transparent = false
-): HTMLCanvasElement {
+): { cv: HTMLCanvasElement; renderer: WebGL2Renderer } {
   const cv = document.createElement('canvas');
-  cv.width = width;
-  cv.height = height;
+  cv.width = 64;
+  cv.height = 64;
   const renderer = new WebGL2Renderer(cv, { preserveDrawingBuffer: true });
+  const maxDim = Math.min(4096, renderer.maxTexSize || 4096);
+  const scale = Math.min(1, maxDim / Math.max(width, height));
+  const w = Math.max(64, Math.round(width * scale));
+  const h = Math.max(64, Math.round(height * scale));
+  cv.width = w;
+  cv.height = h;
   const s: ProjectState = {
     ...state,
     canvas: { ...state.canvas, transparent },
   };
   const gen = GENERATOR_MAP[s.generator.type] || GENERATOR_MAP['glass-sheets'];
   renderer.render(s, gen, EFFECT_MAP, timeSec);
-  renderer.dispose(false);
-  return cv;
+  renderer.gl.finish();
+  return { cv, renderer };
 }
 
 export async function exportRasterImage(
@@ -126,40 +132,44 @@ export async function exportRasterImage(
   grainPct = 0,
   stockLock = false
 ): Promise<Blob> {
-  const w = Math.max(64, Math.min(8192, Math.round(state.canvas.width * scale)));
-  const h = Math.max(64, Math.min(8192, Math.round(state.canvas.height * scale)));
-  let cv = renderOffscreenCanvas(state, w, h, timeSec, format !== 'jpg' && transparent);
-  if (format !== 'png' || !transparent) {
-    if (grainPct > 0) cv = applyMicroGrain(cv, grainPct);
-  }
-  const mime = format === 'jpg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
-  let q = quality;
-  let rawBlob = await new Promise<Blob>((resolve, reject) => {
-    cv.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), mime, q);
-  });
-
-  // Optional organic 10–44 MB stock JPG calibration (for high-res JPGs)
-  if (format === 'jpg' && stockLock && w * h >= 4e6) {
-    const minBytes = 10 * 1024 * 1024;
-    const maxBytes = 44 * 1024 * 1024;
-    let curGrain = grainPct;
-    for (let iter = 0; iter < 4 && (rawBlob.size < minBytes || rawBlob.size > maxBytes); iter++) {
-      if (rawBlob.size < minBytes) {
-        if (q < 0.98) q = Math.min(0.99, q + 0.03);
-        else { curGrain = Math.min(12, curGrain + 2.5); cv = applyMicroGrain(cv, curGrain); }
-      } else {
-        q = Math.max(0.75, q - 0.06);
-      }
-      rawBlob = await new Promise<Blob>((resolve, reject) => {
-        cv.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), mime, q);
-      });
+  const w = Math.max(64, Math.min(4096, Math.round(state.canvas.width * scale)));
+  const h = Math.max(64, Math.min(4096, Math.round(state.canvas.height * scale)));
+  const { cv: glCv, renderer } = renderOffscreenCanvas(state, w, h, timeSec, format !== 'jpg' && transparent);
+  let cv: HTMLCanvasElement = glCv;
+  try {
+    if (format !== 'png' || !transparent) {
+      if (grainPct > 0) cv = applyMicroGrain(glCv, grainPct);
     }
-  }
+    const mime = format === 'jpg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
+    let q = quality;
+    let rawBlob = await new Promise<Blob>((resolve, reject) => {
+      cv.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), mime, q);
+    });
 
-  const bytes = new Uint8Array(await rawBlob.arrayBuffer());
-  if (format === 'png') return new Blob([patchPng300Dpi(bytes) as BlobPart], { type: mime });
-  if (format === 'jpg') return new Blob([patchJpg300Dpi(bytes) as BlobPart], { type: mime });
-  return rawBlob;
+    if (format === 'jpg' && stockLock && w * h >= 4e6) {
+      const minBytes = 10 * 1024 * 1024;
+      const maxBytes = 44 * 1024 * 1024;
+      let curGrain = grainPct;
+      for (let iter = 0; iter < 4 && (rawBlob.size < minBytes || rawBlob.size > maxBytes); iter++) {
+        if (rawBlob.size < minBytes) {
+          if (q < 0.98) q = Math.min(0.99, q + 0.03);
+          else { curGrain = Math.min(12, curGrain + 2.5); cv = applyMicroGrain(glCv, curGrain); }
+        } else {
+          q = Math.max(0.75, q - 0.06);
+        }
+        rawBlob = await new Promise<Blob>((resolve, reject) => {
+          cv.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), mime, q);
+        });
+      }
+    }
+
+    const bytes = new Uint8Array(await rawBlob.arrayBuffer());
+    if (format === 'png') return new Blob([patchPng300Dpi(bytes) as BlobPart], { type: mime });
+    if (format === 'jpg') return new Blob([patchJpg300Dpi(bytes) as BlobPart], { type: mime });
+    return rawBlob;
+  } finally {
+    renderer.dispose(true);
+  }
 }
 
 export async function exportSvg(
@@ -188,7 +198,7 @@ export async function exportSvg(
     return { blob: new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), pureVector: true };
   }
 
-  const pngBlob = await exportRasterImage(state, 'png', Math.min(scale, 1), 1, state.canvas.transparent, timeSec);
+  const pngBlob = await exportRasterImage(state, 'png', Math.min(scale, 0.75), 1, state.canvas.transparent, timeSec);
   const dataUrl = await new Promise<string>((resolve) => {
     const fr = new FileReader();
     fr.onload = () => resolve(String(fr.result));
@@ -244,7 +254,7 @@ export async function exportGifLoop(
     encoder.finish();
     return new Blob([encoder.bytes() as BlobPart], { type: 'image/gif' });
   } finally {
-    renderer.dispose(false);
+    renderer.dispose(true);
   }
 }
 
@@ -301,13 +311,14 @@ export async function exportVideoLoop(
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
     return { blob: new Blob(chunks, { type: mime }), ext };
   } finally {
-    renderer.dispose(false);
+    renderer.dispose(true);
   }
 }
 
-export async function triggerDownload(blob: Blob, filename: string): Promise<void> {
-  // Inside our native Android APK, hand base64 bytes to AndroidBridge so files save directly to Downloads/
-  if (typeof window !== 'undefined' && window.AndroidBridge?.saveBase64File) {
+export async function triggerDownload(blob: Blob, filename: string): Promise<boolean> {
+  // Inside our native Android APK, stream base64 in safe 192KB chunks to avoid Binder 1MB IPC crash!
+  const bridge = typeof window !== 'undefined' ? window.AndroidBridge : undefined;
+  if (bridge) {
     try {
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const fr = new FileReader();
@@ -316,9 +327,29 @@ export async function triggerDownload(blob: Blob, filename: string): Promise<voi
         fr.readAsDataURL(blob);
       });
       const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-      const ok = window.AndroidBridge.saveBase64File(base64, filename, blob.type || 'application/octet-stream');
-      if (ok) return;
-    } catch {}
+      const mime = blob.type || 'application/octet-stream';
+      if (bridge.beginFile && bridge.appendFileChunk && bridge.finishFile) {
+        if (bridge.beginFile(filename, mime)) {
+          const CHUNK = 196608; // 192 KB (multiple of 4, safe under Android 1MB Binder limit!)
+          for (let i = 0; i < base64.length; i += CHUNK) {
+            if (!bridge.appendFileChunk(base64.slice(i, i + CHUNK))) {
+              bridge.abortFile?.();
+              return false;
+            }
+          }
+          if (bridge.finishFile()) return true;
+          bridge.abortFile?.();
+          return false;
+        }
+        return false;
+      } else if (bridge.saveBase64File && base64.length < 700000) {
+        return !!bridge.saveBase64File(base64, filename, mime);
+      }
+      return false;
+    } catch {
+      bridge.abortFile?.();
+      return false;
+    }
   }
 
   const url = URL.createObjectURL(blob);
@@ -328,4 +359,5 @@ export async function triggerDownload(blob: Blob, filename: string): Promise<voi
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1200);
+  return true;
 }

@@ -24,25 +24,57 @@ export function SidebarDrawer() {
   const [fxThumbs, setFxThumbs] = useState<Record<string, string>>({});
   const [presetThumbs, setPresetThumbs] = useState<Record<string, string>>({});
 
-  // Render thumbnails lazily via a single shared offscreen WebGL2 context
+  // Render thumbnails asynchronously 2-at-a-time so mobile WebView never freezes or loses WebGL context!
   useEffect(() => {
-    const q = query.trim();
-    if (q) return;
-    if (route === 'generators' && Object.keys(genThumbs).length === 0) {
-      const next: Record<string, string> = {};
-      GENERATORS.forEach((g) => { next[g.id] = getGeneratorThumb(g); });
-      setGenThumbs(next);
-    } else if (route === 'presets' && Object.keys(presetThumbs).length === 0) {
-      const next: Record<string, string> = {};
-      PRESETS.forEach((p) => { next[p.id] = getPresetThumb(p); });
-      setPresetThumbs(next);
+    let cancelled = false;
+    const tasks: Array<() => void> = [];
+
+    if (route === 'generators') {
+      GENERATORS.forEach((g) => {
+        if (!genThumbs[g.id]) {
+          tasks.push(() => {
+            const url = getGeneratorThumb(g);
+            if (!cancelled && url) setGenThumbs((prev) => (prev[g.id] ? prev : { ...prev, [g.id]: url }));
+          });
+        }
+      });
+    } else if (route === 'presets') {
+      PRESETS.forEach((p) => {
+        if (!presetThumbs[p.id]) {
+          tasks.push(() => {
+            const url = getPresetThumb(p);
+            if (!cancelled && url) setPresetThumbs((prev) => (prev[p.id] ? prev : { ...prev, [p.id]: url }));
+          });
+        }
+      });
     } else if (route === 'effects') {
-      const next: Record<string, string> = {};
-      EFFECT_PRESETS.forEach((ep) => { next[ep.id] = getEffectPresetThumb(ep, project); });
-      setFxThumbs(next);
+      EFFECT_PRESETS.forEach((ep) => {
+        tasks.push(() => {
+          const url = getEffectPresetThumb(ep, project);
+          if (!cancelled && url) {
+            setFxThumbs((prev) => ({ ...prev, [ep.id]: url }));
+          }
+        });
+      });
     }
+
+    if (!tasks.length) return;
+    let idx = 0;
+    let timer = 0;
+    const pump = () => {
+      if (cancelled || idx >= tasks.length) return;
+      // 2 thumbnails per frame keeps UI ultra-smooth even on budget Android phones
+      const end = Math.min(tasks.length, idx + 2);
+      for (; idx < end; idx++) tasks[idx]();
+      if (idx < tasks.length) timer = window.setTimeout(pump, 16);
+    };
+    timer = window.setTimeout(pump, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route, project.generator.type, project.generator.seed]);
+  }, [route, project.generator.type]);
 
   const activeFxTypes = useMemo(() => new Set(project.effects.map((e) => e.type)), [project.effects]);
   const ql = query.trim().toLowerCase();

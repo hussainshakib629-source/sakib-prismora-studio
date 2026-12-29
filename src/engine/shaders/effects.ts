@@ -23,7 +23,7 @@ vec4 effect(vec2 uv) {
   vec2 off = (f * p_refract * 0.45 + j * 0.12) * (p_size / max(u_res, vec2(1.0)));
   vec3 c = p_frost > 0.02 ? blur(uv + off, p_frost * 14.0) : src(uv + off).rgb;
   float bev = smoothstep(0.35, 0.5, max(abs(f.x), abs(f.y)));
-  float spec = pow(max(0.0, 1.0 - length(f + vec2(0.24))), 4.0) * p_bevel * 0.45;
+  float spec = pow(max(1e-5, 1.0 - length(f + vec2(0.24))), 4.0) * p_bevel * 0.45;
   c += vec3(bev * p_bevel * 0.22 + spec);
   return vec4(c, src(uv).a);
 }`,
@@ -47,7 +47,7 @@ vec4 effect(vec2 uv) {
   float bend = asin(clamp(f * 0.88, -0.98, 0.98)) / (PI * 0.5);
   vec2 suv = uv + vec2(bend * p_refract * (p_rib / max(u_res.x, 1.0)) * 0.7, 0.0);
   vec3 c = p_frost > 0.01 ? blur(suv, p_frost * 10.0) : src(suv).rgb;
-  float hi = pow(max(0.0, 1.0 - abs(f + 0.22)), 6.0) * p_shine * 0.5;
+  float hi = pow(max(1e-5, 1.0 - abs(f + 0.22)), 6.0) * p_shine * 0.5;
   c *= 1.0 - abs(f) * 0.14;
   c += vec3(hi);
   return vec4(c, src(uv).a);
@@ -71,7 +71,7 @@ vec4 effect(vec2 uv) {
   vec2 off = f * dome * p_refract * (p_size / max(u_res, vec2(1.0))) * 0.4;
   vec3 c = src(uv + off).rgb;
   float rim = smoothstep(0.41, 0.5, max(abs(f.x), abs(f.y))) * p_bevel * 0.4;
-  float diag = pow(max(0.0, 1.0 - abs(f.x + f.y + 0.22)), 7.0) * p_bevel * 0.35;
+  float diag = pow(max(1e-5, 1.0 - abs(f.x + f.y + 0.22)), 7.0) * p_bevel * 0.35;
   return vec4(c + vec3(rim + diag), src(uv).a);
 }`,
   },
@@ -318,8 +318,8 @@ vec4 effect(vec2 uv) {
   float cr = src(uv - off - ca).r;
   float cg = src(uv - off).g;
   float cb = src(uv - off + ca).b;
-  float fres = pow(1.0 - z, 3.0) * 0.55;
-  float spec = pow(max(0.0, 1.0 - length(d / p_size + vec2(0.32, 0.34))), 6.0) * 0.65;
+  float fres = pow(max(1.0 - z, 1e-5), 3.0) * 0.55;
+  float spec = pow(max(1e-5, 1.0 - length(d / p_size + vec2(0.32, 0.34))), 6.0) * 0.65;
   return vec4(clamp(vec3(cr, cg, cb) + vec3(fres + spec), 0.0, 1.0), b.a);
 }`,
   },
