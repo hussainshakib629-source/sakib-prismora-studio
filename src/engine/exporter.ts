@@ -675,30 +675,33 @@ export async function triggerDownload(blob: Blob, filename: string): Promise<boo
   const bridge = typeof window !== 'undefined' ? window.AndroidBridge : undefined;
   if (bridge) {
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const fr = new FileReader();
-        fr.onload = () => resolve(String(fr.result));
-        fr.onerror = () => reject(new Error('Read failed'));
-        fr.readAsDataURL(blob);
-      });
-      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
       const mime = blob.type || 'application/octet-stream';
-      if (bridge.beginFile && bridge.appendFileChunk && bridge.finishFile) {
-        if (bridge.beginFile(filename, mime)) {
-          const CHUNK = 196608;
-          for (let i = 0; i < base64.length; i += CHUNK) {
-            if (!bridge.appendFileChunk(base64.slice(i, i + CHUNK))) {
-              bridge.abortFile?.();
-              return false;
-            }
-          }
-          if (bridge.finishFile()) return true;
-          bridge.abortFile?.();
-          return false;
+      const toB64 = (bytes: Uint8Array) => {
+        let bin = '';
+        const step = 8192;
+        for (let i = 0; i < bytes.length; i += step) {
+          bin += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + step)));
         }
+        return btoa(bin);
+      };
+      if (bridge.beginFile && bridge.appendFileChunk && bridge.finishFile) {
+        if (!bridge.beginFile(filename, mime)) return false;
+        // Multiple of 3 bytes so intermediate chunks encode without '=' padding
+        const CHUNK = 147456;
+        for (let offset = 0; offset < blob.size; offset += CHUNK) {
+          const buf = new Uint8Array(await blob.slice(offset, Math.min(blob.size, offset + CHUNK)).arrayBuffer());
+          if (!bridge.appendFileChunk(toB64(buf))) {
+            bridge.abortFile?.();
+            return false;
+          }
+          if (offset % (CHUNK * 8) === 0) await sleep(0);
+        }
+        if (bridge.finishFile()) return true;
+        bridge.abortFile?.();
         return false;
-      } else if (bridge.saveBase64File && base64.length < 700000) {
-        return !!bridge.saveBase64File(base64, filename, mime);
+      } else if (bridge.saveBase64File && blob.size < 520000) {
+        const buf = new Uint8Array(await blob.arrayBuffer());
+        return !!bridge.saveBase64File(toB64(buf), filename, mime);
       }
       return false;
     } catch {
